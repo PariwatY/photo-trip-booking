@@ -1,0 +1,8 @@
+{
+  "alisa-c": { "maxPhotographers": 2, "currentBookings": 1 },
+  "bella-s": { "maxPhotographers": 3, "currentBookings": 2 },
+  "mia-n":   { "maxPhotographers": 2, "currentBookings": 0 },
+  "sofia-m": { "maxPhotographers": 4, "currentBookings": 3 },
+  "yuna-p":  { "maxPhotographers": 2, "currentBookings": 2 },
+  "emma-w":  { "maxPhotographers": 3, "currentBookings": 1 }
+}

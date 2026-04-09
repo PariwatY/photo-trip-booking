@@ -1,0 +1,325 @@
+package main
+
+import (
+	"database/sql"
+	"encoding/json"
+	"fmt"
+
+	_ "modernc.org/sqlite"
+)
+
+// ── Initialisation ────────────────────────────────────────────────────────────
+
+func initDB(path string) (*sql.DB, error) {
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		return nil, fmt.Errorf("open db: %w", err)
+	}
+	if _, err = db.Exec("PRAGMA journal_mode=WAL"); err != nil {
+		return nil, err
+	}
+	if _, err = db.Exec("PRAGMA foreign_keys=ON"); err != nil {
+		return nil, err
+	}
+	return db, migrate(db)
+}
+
+const schema = `
+CREATE TABLE IF NOT EXISTS models (
+    id                TEXT    PRIMARY KEY,
+    name              TEXT    NOT NULL,
+    avatar            TEXT    NOT NULL DEFAULT '',
+    bio               TEXT    NOT NULL DEFAULT '',
+    location          TEXT    NOT NULL DEFAULT '',
+    base_city         TEXT    NOT NULL DEFAULT '',
+    styles            TEXT    NOT NULL DEFAULT '[]',
+    rate_per_day      REAL    NOT NULL DEFAULT 0,
+    rating            REAL    NOT NULL DEFAULT 0,
+    review_count      INTEGER NOT NULL DEFAULT 0,
+    languages         TEXT    NOT NULL DEFAULT '[]',
+    available         INTEGER NOT NULL DEFAULT 1,
+    top_model         INTEGER NOT NULL DEFAULT 0,
+    years_experience  INTEGER NOT NULL DEFAULT 0,
+    lookbook          TEXT    NOT NULL DEFAULT '[]',
+    max_photographers INTEGER NOT NULL DEFAULT 2,
+    current_bookings  INTEGER NOT NULL DEFAULT 0,
+    portfolio         TEXT    NOT NULL DEFAULT '[]'
+);
+
+CREATE TABLE IF NOT EXISTS bookings (
+    id                TEXT     PRIMARY KEY,
+    model_id          TEXT     NOT NULL REFERENCES models(id) ON DELETE CASCADE,
+    contact_name      TEXT     NOT NULL DEFAULT '',
+    contact_email     TEXT     NOT NULL DEFAULT '',
+    contact_phone     TEXT     NOT NULL DEFAULT '',
+    start_date        TEXT     NOT NULL DEFAULT '',
+    end_date          TEXT     NOT NULL DEFAULT '',
+    destination       TEXT     NOT NULL DEFAULT '',
+    num_photographers INTEGER  NOT NULL DEFAULT 1,
+    special_requests  TEXT     NOT NULL DEFAULT '',
+    status            TEXT     NOT NULL DEFAULT 'pending',
+    created_at        DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);`
+
+func migrate(db *sql.DB) error {
+	_, err := db.Exec(schema)
+	return err
+}
+
+// ── JSON helpers ──────────────────────────────────────────────────────────────
+
+func marshal(v any) string {
+	b, _ := json.Marshal(v)
+	return string(b)
+}
+
+func parseStrings(s string) []string {
+	var out []string
+	_ = json.Unmarshal([]byte(s), &out)
+	if out == nil {
+		return []string{}
+	}
+	return out
+}
+
+func parsePortfolio(s string) []PortfolioImage {
+	var out []PortfolioImage
+	_ = json.Unmarshal([]byte(s), &out)
+	if out == nil {
+		return []PortfolioImage{}
+	}
+	return out
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// ── Model queries ─────────────────────────────────────────────────────────────
+
+const modelCols = `id, name, avatar, bio, location, base_city,
+    styles, rate_per_day, rating, review_count, languages,
+    available, top_model, years_experience, lookbook,
+    max_photographers, current_bookings, portfolio`
+
+type scanner interface {
+	Scan(...any) error
+}
+
+func scanModel(s scanner) (*Model, error) {
+	m := &Model{}
+	var stylesJ, languagesJ, lookbookJ, portfolioJ string
+	var available, topModel int
+	err := s.Scan(
+		&m.ID, &m.Name, &m.Avatar, &m.Bio, &m.Location, &m.BaseCity,
+		&stylesJ, &m.RatePerDay, &m.Rating, &m.ReviewCount, &languagesJ,
+		&available, &topModel, &m.YearsExperience, &lookbookJ,
+		&m.MaxPhotographers, &m.CurrentBookings, &portfolioJ,
+	)
+	if err != nil {
+		return nil, err
+	}
+	m.Available = available == 1
+	m.TopModel = topModel == 1
+	m.Styles = parseStrings(stylesJ)
+	m.Languages = parseStrings(languagesJ)
+	m.Lookbook = parseStrings(lookbookJ)
+	m.Portfolio = parsePortfolio(portfolioJ)
+	return m, nil
+}
+
+func dbListModels(db *sql.DB) ([]*Model, error) {
+	rows, err := db.Query(`SELECT ` + modelCols + ` FROM models ORDER BY name`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*Model
+	for rows.Next() {
+		m, err := scanModel(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	if out == nil {
+		out = []*Model{}
+	}
+	return out, rows.Err()
+}
+
+func dbGetModel(db *sql.DB, id string) (*Model, error) {
+	row := db.QueryRow(`SELECT `+modelCols+` FROM models WHERE id = ?`, id)
+	m, err := scanModel(row)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	return m, err
+}
+
+func dbCreateModel(db *sql.DB, m *Model) error {
+	_, err := db.Exec(
+		`INSERT INTO models VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		m.ID, m.Name, m.Avatar, m.Bio, m.Location, m.BaseCity,
+		marshal(m.Styles), m.RatePerDay, m.Rating, m.ReviewCount,
+		marshal(m.Languages), boolInt(m.Available), boolInt(m.TopModel),
+		m.YearsExperience, marshal(m.Lookbook),
+		m.MaxPhotographers, m.CurrentBookings, marshal(m.Portfolio),
+	)
+	return err
+}
+
+func dbUpdateModel(db *sql.DB, m *Model) error {
+	_, err := db.Exec(`UPDATE models SET
+        name=?, avatar=?, bio=?, location=?, base_city=?, styles=?,
+        rate_per_day=?, rating=?, review_count=?, languages=?,
+        available=?, top_model=?, years_experience=?, lookbook=?,
+        max_photographers=?, portfolio=?
+        WHERE id=?`,
+		m.Name, m.Avatar, m.Bio, m.Location, m.BaseCity, marshal(m.Styles),
+		m.RatePerDay, m.Rating, m.ReviewCount, marshal(m.Languages),
+		boolInt(m.Available), boolInt(m.TopModel), m.YearsExperience, marshal(m.Lookbook),
+		m.MaxPhotographers, marshal(m.Portfolio), m.ID,
+	)
+	return err
+}
+
+func dbDeleteModel(db *sql.DB, id string) error {
+	_, err := db.Exec(`DELETE FROM models WHERE id = ?`, id)
+	return err
+}
+
+func dbUpdateSlots(db *sql.DB, id string, max int) (*Model, error) {
+	_, err := db.Exec(`UPDATE models SET max_photographers = ? WHERE id = ?`, max, id)
+	if err != nil {
+		return nil, err
+	}
+	return dbGetModel(db, id)
+}
+
+// ── Booking queries ───────────────────────────────────────────────────────────
+
+const bookingCols = `id, model_id, contact_name, contact_email, contact_phone,
+    start_date, end_date, destination, num_photographers,
+    special_requests, status, created_at`
+
+func scanBooking(s scanner) (*Booking, error) {
+	b := &Booking{}
+	err := s.Scan(
+		&b.ID, &b.ModelID, &b.ContactName, &b.ContactEmail, &b.ContactPhone,
+		&b.StartDate, &b.EndDate, &b.Destination, &b.NumPhotographers,
+		&b.SpecialRequests, &b.Status, &b.CreatedAt,
+	)
+	return b, err
+}
+
+func dbListBookings(db *sql.DB, modelID string) ([]*Booking, error) {
+	q := `SELECT ` + bookingCols + ` FROM bookings`
+	var args []any
+	if modelID != "" {
+		q += ` WHERE model_id = ?`
+		args = append(args, modelID)
+	}
+	q += ` ORDER BY created_at DESC`
+
+	rows, err := db.Query(q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*Booking
+	for rows.Next() {
+		b, err := scanBooking(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, b)
+	}
+	if out == nil {
+		out = []*Booking{}
+	}
+	return out, rows.Err()
+}
+
+func dbGetBooking(db *sql.DB, id string) (*Booking, error) {
+	row := db.QueryRow(`SELECT `+bookingCols+` FROM bookings WHERE id = ?`, id)
+	b, err := scanBooking(row)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	return b, err
+}
+
+func dbCreateBooking(db *sql.DB, b *Booking) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback() //nolint:errcheck
+
+	_, err = tx.Exec(
+		`INSERT INTO bookings
+            (id,model_id,contact_name,contact_email,contact_phone,
+             start_date,end_date,destination,num_photographers,special_requests,status)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+		b.ID, b.ModelID, b.ContactName, b.ContactEmail, b.ContactPhone,
+		b.StartDate, b.EndDate, b.Destination, b.NumPhotographers,
+		b.SpecialRequests, b.Status,
+	)
+	if err != nil {
+		return err
+	}
+
+	_, err = tx.Exec(
+		`UPDATE models SET current_bookings = current_bookings + 1 WHERE id = ?`,
+		b.ModelID,
+	)
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func dbUpdateBooking(db *sql.DB, b *Booking) error {
+	_, err := db.Exec(`UPDATE bookings SET
+        contact_name=?, contact_email=?, contact_phone=?,
+        start_date=?, end_date=?, destination=?,
+        num_photographers=?, special_requests=?, status=?
+        WHERE id=?`,
+		b.ContactName, b.ContactEmail, b.ContactPhone,
+		b.StartDate, b.EndDate, b.Destination,
+		b.NumPhotographers, b.SpecialRequests, b.Status, b.ID,
+	)
+	return err
+}
+
+func dbDeleteBooking(db *sql.DB, id string) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback() //nolint:errcheck
+
+	var modelID string
+	err = tx.QueryRow(`SELECT model_id FROM bookings WHERE id = ?`, id).Scan(&modelID)
+	if err == sql.ErrNoRows {
+		return tx.Commit()
+	}
+	if err != nil {
+		return err
+	}
+
+	if _, err = tx.Exec(`DELETE FROM bookings WHERE id = ?`, id); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(
+		`UPDATE models SET current_bookings = MAX(0, current_bookings - 1) WHERE id = ?`,
+		modelID,
+	); err != nil {
+		return err
+	}
+	return tx.Commit()
+}

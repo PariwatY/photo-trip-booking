@@ -1,26 +1,59 @@
 @import "tailwindcss";
 
+/* ── Design tokens (Airbnb-inspired system from DESIGN.md) ── */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  /* Brand */
+  --rausch:        #e84393;
+  --rausch-deep:   #c2185b;
+  --luxe:          #7b1fa2;
+  --plus:          #ad1457;
+
+  /* Text */
+  --text-primary:   #222222;
+  --text-secondary: #6a6a6a;
+  --text-focused:   #3f3f3f;
+  --text-disabled:  rgba(0,0,0,0.24);
+  --legal-blue:     #428bff;
+
+  /* Surface */
+  --white:          #ffffff;
+  --surface-light:  #f2f2f2;
+  --border:         #c1c1c1;
+
+  /* Shadows */
+  --shadow-card:  rgba(0,0,0,0.02) 0px 0px 0px 1px,
+                  rgba(0,0,0,0.04) 0px 2px 6px,
+                  rgba(0,0,0,0.10) 0px 4px 8px;
+  --shadow-hover: rgba(0,0,0,0.08) 0px 4px 12px;
+  --shadow-focus: rgb(255,255,255) 0px 0px 0px 4px;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
+  --color-rausch:       #e84393;
+  --color-rausch-deep:  #c2185b;
+  --color-text-primary: #222222;
+  --color-text-secondary: #6a6a6a;
+  --color-surface:      #f2f2f2;
+  --color-border:       #c1c1c1;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
-}
+*,*::before,*::after { box-sizing: border-box; }
+
+html { scroll-behavior: smooth; }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--white);
+  color: var(--text-primary);
+  font-family: var(--font-geist-sans, -apple-system, system-ui, sans-serif);
+  -webkit-font-smoothing: antialiased;
 }
+
+/* ── Utility: card shadow ── */
+.shadow-card  { box-shadow: var(--shadow-card); }
+.shadow-hover { box-shadow: var(--shadow-hover); }
+
+/* ── Utility: hide scrollbar ── */
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { scrollbar-width: none; }
