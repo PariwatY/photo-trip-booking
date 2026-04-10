@@ -40,6 +40,7 @@ export interface Booking {
   numPhotographers: number;
   specialRequests: string;
   status: string;
+  discountApplied: boolean;
   createdAt: string;
 }
 
@@ -139,4 +140,22 @@ export async function updateBooking(id: string, data: Partial<Booking>): Promise
 export async function deleteBooking(id: string): Promise<void> {
   const res = await fetch(`${API_URL}/api/bookings/${id}`, { method: "DELETE" });
   if (!res.ok) throw new Error("Failed to delete booking");
+}
+
+// ── Loyalty ───────────────────────────────────────────────────────────────────
+
+export interface LoyaltyStatus {
+  loyaltyCount: number;
+  discountAvailable: boolean;
+  nextMilestone: number;
+  progress: number;
+}
+
+export async function getLoyalty(token: string): Promise<LoyaltyStatus | null> {
+  const res = await fetch(`${API_URL}/api/auth/loyalty`, {
+    headers: { Authorization: `Bearer ${token}` },
+    cache: "no-store",
+  });
+  if (!res.ok) return null;
+  return res.json();
 }

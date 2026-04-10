@@ -13,11 +13,13 @@ const (
 )
 
 type User struct {
-	ID           string    `json:"id"`
-	Email        string    `json:"email"`
-	PasswordHash string    `json:"-"`
-	Role         Role      `json:"role"`
-	CreatedAt    time.Time `json:"createdAt"`
+	ID                string    `json:"id"`
+	Email             string    `json:"email"`
+	PasswordHash      string    `json:"-"`
+	Role              Role      `json:"role"`
+	LoyaltyCount      int       `json:"loyaltyCount"`
+	DiscountAvailable bool      `json:"discountAvailable"`
+	CreatedAt         time.Time `json:"createdAt"`
 }
 
 type registerRequest struct {
@@ -89,7 +91,16 @@ type Booking struct {
 	NumPhotographers int       `json:"numPhotographers"`
 	SpecialRequests  string    `json:"specialRequests"`
 	Status           string    `json:"status"`
+	DiscountApplied  bool      `json:"discountApplied"`
+	UseDiscount      bool      `json:"useDiscount"` // request-only, not stored
 	CreatedAt        time.Time `json:"createdAt"`
+}
+
+type loyaltyResponse struct {
+	LoyaltyCount      int  `json:"loyaltyCount"`
+	DiscountAvailable bool `json:"discountAvailable"`
+	NextMilestone     int  `json:"nextMilestone"`
+	Progress          int  `json:"progress"`
 }
 
 type updateSlotsRequest struct {

@@ -47,7 +47,7 @@ export default async function AdminPage() {
             <table className="w-full text-sm">
               <thead className="bg-[#fff0f7] text-left text-xs font-semibold text-[#6a6a6a]">
                 <tr>
-                  {["ID", "Model", "Contact", "Dates", "Photographers", "Status", "Created"].map((h) => (
+                  {["ID", "Model", "Contact", "Dates", "Photographers", "Status", "Discount", "Created"].map((h) => (
                     <th key={h} className="px-4 py-3 whitespace-nowrap">{h}</th>
                   ))}
                 </tr>
@@ -66,6 +66,11 @@ export default async function AdminPage() {
                         <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${b.status === "pending" ? "bg-yellow-100 text-yellow-700" : b.status === "confirmed" ? "bg-green-100 text-green-700" : "bg-red-100 text-red-700"}`}>
                           {b.status}
                         </span>
+                      </td>
+                      <td className="px-4 py-3 text-center">
+                        {b.discountApplied
+                          ? <span className="rounded-full bg-green-100 px-2 py-0.5 text-[11px] font-semibold text-green-700">-10%</span>
+                          : <span className="text-xs text-[#c1c1c1]">—</span>}
                       </td>
                       <td className="px-4 py-3 text-xs text-[#6a6a6a] whitespace-nowrap">
                         {new Date(b.createdAt).toLocaleDateString()}

@@ -1,4 +1,5 @@
-import { getModels } from "@/lib/api";
+import { cookies } from "next/headers";
+import { getModels, getLoyalty } from "@/lib/api";
 import BookingForm from "./BookingForm";
 
 interface BookPageProps {
@@ -7,7 +8,13 @@ interface BookPageProps {
 
 export default async function BookPage({ searchParams }: BookPageProps) {
   const params = await searchParams;
-  const models = await getModels();
+  const jar = await cookies();
+  const token = jar.get("session")?.value ?? "";
+
+  const [models, loyalty] = await Promise.all([
+    getModels(),
+    getLoyalty(token),
+  ]);
   const defaultModelId = (models.find((m) => m.id === params.model) ?? models[0]).id;
 
   return (
@@ -20,7 +27,7 @@ export default async function BookPage({ searchParams }: BookPageProps) {
         </p>
       </div>
 
-      <BookingForm models={models} defaultModelId={defaultModelId} />
+      <BookingForm models={models} defaultModelId={defaultModelId} loyalty={loyalty} />
     </div>
   );
 }

@@ -9,6 +9,13 @@ export interface BookingState {
   success?: boolean;
   error?: string;
   bookingId?: string;
+  discountApplied?: boolean;
+  loyalty?: {
+    loyaltyCount: number;
+    discountAvailable: boolean;
+    nextMilestone: number;
+    progress: number;
+  };
 }
 
 export async function submitBooking(
@@ -28,6 +35,8 @@ export async function submitBooking(
   const contactEmail = formData.get("contactEmail") as string;
   const contactPhone = formData.get("contactPhone") as string;
   const specialRequests = formData.get("specialRequests") as string;
+
+  const useDiscount = formData.get("useDiscount") === "true";
 
   if (!modelId || !startDate || !endDate || !destination || !contactName || !contactEmail) {
     return { error: "กรุณากรอกข้อมูลให้ครบถ้วน" };
@@ -54,6 +63,7 @@ export async function submitBooking(
         contactEmail,
         contactPhone: contactPhone || "",
         specialRequests: specialRequests || "",
+        useDiscount,
       }),
     });
 
@@ -67,7 +77,12 @@ export async function submitBooking(
     revalidatePath("/admin");
     revalidatePath(`/photographers/${modelId}`);
 
-    return { success: true, bookingId: booking.id };
+    return {
+      success: true,
+      bookingId: booking.id,
+      discountApplied: booking.discountApplied ?? false,
+      loyalty: booking.loyalty,
+    };
   } catch {
     return { error: "เกิดข้อผิดพลาด กรุณาลองใหม่อีกครั้ง" };
   }

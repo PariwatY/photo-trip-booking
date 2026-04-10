@@ -62,16 +62,28 @@ CREATE TABLE IF NOT EXISTS bookings (
 );
 
 CREATE TABLE IF NOT EXISTS users (
-    id            TEXT     PRIMARY KEY,
-    email         TEXT     NOT NULL UNIQUE,
-    password_hash TEXT     NOT NULL,
-    role          TEXT     NOT NULL DEFAULT 'NORMAL_USER',
-    created_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    id                 TEXT     PRIMARY KEY,
+    email              TEXT     NOT NULL UNIQUE,
+    password_hash      TEXT     NOT NULL,
+    role               TEXT     NOT NULL DEFAULT 'NORMAL_USER',
+    loyalty_count      INTEGER  NOT NULL DEFAULT 0,
+    discount_available INTEGER  NOT NULL DEFAULT 0,
+    created_at         DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );`
 
 func migrate(db *sql.DB) error {
-	_, err := db.Exec(schema)
-	return err
+	if _, err := db.Exec(schema); err != nil {
+		return err
+	}
+	// Safe column additions for existing databases
+	for _, stmt := range []string{
+		`ALTER TABLE users ADD COLUMN loyalty_count INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE users ADD COLUMN discount_available INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE bookings ADD COLUMN discount_applied INTEGER NOT NULL DEFAULT 0`,
+	} {
+		db.Exec(stmt) // ignore error — column already exists
+	}
+	return nil
 }
 
 // ── JSON helpers ──────────────────────────────────────────────────────────────
@@ -212,14 +224,14 @@ func dbUpdateSlots(db *sql.DB, id string, max int) (*Model, error) {
 
 const bookingCols = `id, model_id, contact_name, contact_email, contact_phone,
     start_date, end_date, destination, num_photographers,
-    special_requests, status, created_at`
+    special_requests, status, discount_applied, created_at`
 
 func scanBooking(s scanner) (*Booking, error) {
 	b := &Booking{}
 	err := s.Scan(
 		&b.ID, &b.ModelID, &b.ContactName, &b.ContactEmail, &b.ContactPhone,
 		&b.StartDate, &b.EndDate, &b.Destination, &b.NumPhotographers,
-		&b.SpecialRequests, &b.Status, &b.CreatedAt,
+		&b.SpecialRequests, &b.Status, &b.DiscountApplied, &b.CreatedAt,
 	)
 	return b, err
 }
@@ -271,11 +283,11 @@ func dbCreateBooking(db *sql.DB, b *Booking) error {
 	_, err = tx.Exec(
 		`INSERT INTO bookings
             (id,model_id,contact_name,contact_email,contact_phone,
-             start_date,end_date,destination,num_photographers,special_requests,status)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+             start_date,end_date,destination,num_photographers,special_requests,status,discount_applied)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
 		b.ID, b.ModelID, b.ContactName, b.ContactEmail, b.ContactPhone,
 		b.StartDate, b.EndDate, b.Destination, b.NumPhotographers,
-		b.SpecialRequests, b.Status,
+		b.SpecialRequests, b.Status, b.DiscountApplied,
 	)
 	if err != nil {
 		return err
@@ -335,74 +347,95 @@ func dbDeleteBooking(db *sql.DB, id string) error {
 // ── Users ─────────────────────────────────────────────────────────────────────
 
 func dbCreateUser(db *sql.DB, email, passwordHash string, role Role) (*User, error) {
-id := genID()
-_, err := db.Exec(
-`INSERT INTO users (id, email, password_hash, role) VALUES (?, ?, ?, ?)`,
-id, email, passwordHash, role,
-)
-if err != nil {
-return nil, err
-}
-return dbGetUserByID(db, id)
+	id := genID()
+	_, err := db.Exec(
+		`INSERT INTO users (id, email, password_hash, role) VALUES (?, ?, ?, ?)`,
+		id, email, passwordHash, role,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return dbGetUserByID(db, id)
 }
 
 func dbGetUserByEmail(db *sql.DB, email string) (*User, error) {
-u := &User{}
-err := db.QueryRow(
-`SELECT id, email, password_hash, role, created_at FROM users WHERE email = ?`, email,
-).Scan(&u.ID, &u.Email, &u.PasswordHash, &u.Role, &u.CreatedAt)
-if err == sql.ErrNoRows {
-return nil, nil
-}
-return u, err
+	u := &User{}
+	err := db.QueryRow(
+		`SELECT id, email, password_hash, role, loyalty_count, discount_available, created_at FROM users WHERE email = ?`, email,
+	).Scan(&u.ID, &u.Email, &u.PasswordHash, &u.Role, &u.LoyaltyCount, &u.DiscountAvailable, &u.CreatedAt)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	return u, err
 }
 
 func dbGetUserByID(db *sql.DB, id string) (*User, error) {
-u := &User{}
-err := db.QueryRow(
-`SELECT id, email, password_hash, role, created_at FROM users WHERE id = ?`, id,
-).Scan(&u.ID, &u.Email, &u.PasswordHash, &u.Role, &u.CreatedAt)
-if err == sql.ErrNoRows {
-return nil, nil
-}
-return u, err
+	u := &User{}
+	err := db.QueryRow(
+		`SELECT id, email, password_hash, role, loyalty_count, discount_available, created_at FROM users WHERE id = ?`, id,
+	).Scan(&u.ID, &u.Email, &u.PasswordHash, &u.Role, &u.LoyaltyCount, &u.DiscountAvailable, &u.CreatedAt)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	return u, err
 }
 
 func dbListUsers(db *sql.DB) ([]*User, error) {
-rows, err := db.Query(`SELECT id, email, password_hash, role, created_at FROM users ORDER BY created_at`)
-if err != nil {
-return nil, err
-}
-defer rows.Close()
-var users []*User
-for rows.Next() {
-u := &User{}
-if err := rows.Scan(&u.ID, &u.Email, &u.PasswordHash, &u.Role, &u.CreatedAt); err != nil {
-return nil, err
-}
-users = append(users, u)
-}
-if users == nil {
-users = []*User{}
-}
-return users, rows.Err()
+	rows, err := db.Query(`SELECT id, email, password_hash, role, loyalty_count, discount_available, created_at FROM users ORDER BY created_at`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var users []*User
+	for rows.Next() {
+		u := &User{}
+		if err := rows.Scan(&u.ID, &u.Email, &u.PasswordHash, &u.Role, &u.LoyaltyCount, &u.DiscountAvailable, &u.CreatedAt); err != nil {
+			return nil, err
+		}
+		users = append(users, u)
+	}
+	if users == nil {
+		users = []*User{}
+	}
+	return users, rows.Err()
 }
 
 func dbUpdateUserRole(db *sql.DB, id string, role Role) (*User, error) {
-_, err := db.Exec(`UPDATE users SET role = ? WHERE id = ?`, role, id)
-if err != nil {
-return nil, err
-}
-return dbGetUserByID(db, id)
+	_, err := db.Exec(`UPDATE users SET role = ? WHERE id = ?`, role, id)
+	if err != nil {
+		return nil, err
+	}
+	return dbGetUserByID(db, id)
 }
 
 func dbDeleteUser(db *sql.DB, id string) error {
-_, err := db.Exec(`DELETE FROM users WHERE id = ?`, id)
-return err
+	_, err := db.Exec(`DELETE FROM users WHERE id = ?`, id)
+	return err
 }
 
 func dbCountUsers(db *sql.DB) (int, error) {
-var count int
-err := db.QueryRow(`SELECT COUNT(*) FROM users`).Scan(&count)
-return count, err
+	var count int
+	err := db.QueryRow(`SELECT COUNT(*) FROM users`).Scan(&count)
+	return count, err
+}
+
+// dbIncrementLoyalty adds 1 to loyalty_count and sets discount_available=1 every 10 bookings.
+// Returns the updated user.
+func dbIncrementLoyalty(db *sql.DB, userID string) (*User, error) {
+	_, err := db.Exec(
+		`UPDATE users SET loyalty_count = loyalty_count + 1,
+		 discount_available = CASE WHEN (loyalty_count + 1) % 10 = 0 THEN 1 ELSE discount_available END
+		 WHERE id = ?`,
+		userID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return dbGetUserByID(db, userID)
+}
+
+// dbUseDiscount marks the discount as used.
+func dbUseDiscount(db *sql.DB, userID string) error {
+	_, err := db.Exec(`UPDATE users SET discount_available = 0 WHERE id = ?`, userID)
+	return err
 }

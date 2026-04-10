@@ -32,6 +32,7 @@ func main() {
 	mux.HandleFunc("POST /api/auth/register", h.register)
 	mux.HandleFunc("POST /api/auth/login", h.login)
 	mux.HandleFunc("GET /api/auth/me", h.me)
+	mux.HandleFunc("GET /api/auth/loyalty", h.loyalty)
 
 	// ── User management (SUPER_ADMIN only) ───────────────────────────────
 	superAdmin := requireRole(RoleSuperAdmin)

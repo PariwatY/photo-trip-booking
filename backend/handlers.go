@@ -217,6 +217,17 @@ func (h *handler) createBooking(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 409, "model is fully booked")
 		return
 	}
+
+	// Loyalty: get authenticated user and handle discount
+	c, _ := tokenFromRequest(r)
+	if c != nil && b.UseDiscount {
+		user, _ := dbGetUserByID(h.db, c.UserID)
+		if user != nil && user.DiscountAvailable {
+			b.DiscountApplied = true
+			_ = dbUseDiscount(h.db, c.UserID)
+		}
+	}
+
 	b.ID = genID()
 	b.Status = "pending"
 	if err := dbCreateBooking(h.db, &b); err != nil {
@@ -224,8 +235,34 @@ func (h *handler) createBooking(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, "database error")
 		return
 	}
+
+	// Loyalty: increment count and possibly award next discount
+	if c != nil {
+		if _, err := dbIncrementLoyalty(h.db, c.UserID); err != nil {
+			log.Printf("incrementLoyalty: %v", err)
+		}
+	}
+
 	created, _ := dbGetBooking(h.db, b.ID)
-	writeJSON(w, 201, created)
+
+	// Attach updated loyalty info to response
+	type bookingWithLoyalty struct {
+		*Booking
+		Loyalty *loyaltyResponse `json:"loyalty,omitempty"`
+	}
+	resp := bookingWithLoyalty{Booking: created}
+	if c != nil {
+		if user, _ := dbGetUserByID(h.db, c.UserID); user != nil {
+			progress := user.LoyaltyCount % 10
+			resp.Loyalty = &loyaltyResponse{
+				LoyaltyCount:      user.LoyaltyCount,
+				DiscountAvailable: user.DiscountAvailable,
+				NextMilestone:     10 - progress,
+				Progress:          progress,
+			}
+		}
+	}
+	writeJSON(w, 201, resp)
 }
 
 // GET /api/bookings/{id}
@@ -424,4 +461,25 @@ writeErr(w, 500, "database error")
 return
 }
 w.WriteHeader(http.StatusNoContent)
+}
+
+// GET /api/auth/loyalty
+func (h *handler) loyalty(w http.ResponseWriter, r *http.Request) {
+c, err := tokenFromRequest(r)
+if err != nil {
+writeErr(w, http.StatusUnauthorized, "unauthorized")
+return
+}
+user, err := dbGetUserByID(h.db, c.UserID)
+if err != nil || user == nil {
+writeErr(w, 404, "user not found")
+return
+}
+progress := user.LoyaltyCount % 10
+writeJSON(w, 200, loyaltyResponse{
+LoyaltyCount:      user.LoyaltyCount,
+DiscountAvailable: user.DiscountAvailable,
+NextMilestone:     10 - progress,
+Progress:          progress,
+})
 }
