@@ -1,0 +1,107 @@
+package main
+
+import (
+	"errors"
+	"net/http"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/golang-jwt/jwt/v5"
+	"golang.org/x/crypto/bcrypt"
+)
+
+var jwtSecret = func() []byte {
+	s := os.Getenv("SESSION_SECRET")
+	if s == "" {
+		s = "dev-secret-change-in-production"
+	}
+	return []byte(s)
+}()
+
+// ── Password ──────────────────────────────────────────────────────────────────
+
+func hashPassword(password string) (string, error) {
+	b, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	return string(b), err
+}
+
+func checkPassword(hash, password string) bool {
+	return bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) == nil
+}
+
+// ── JWT ───────────────────────────────────────────────────────────────────────
+
+type claims struct {
+	UserID string `json:"userId"`
+	Email  string `json:"email"`
+	Role   Role   `json:"role"`
+	jwt.RegisteredClaims
+}
+
+func generateToken(userID, email string, role Role) (string, error) {
+	c := claims{
+		UserID: userID,
+		Email:  email,
+		Role:   role,
+		RegisteredClaims: jwt.RegisteredClaims{
+			ExpiresAt: jwt.NewNumericDate(time.Now().Add(24 * time.Hour * 7)),
+			IssuedAt:  jwt.NewNumericDate(time.Now()),
+		},
+	}
+	return jwt.NewWithClaims(jwt.SigningMethodHS256, c).SignedString(jwtSecret)
+}
+
+func parseToken(tokenStr string) (*claims, error) {
+	tok, err := jwt.ParseWithClaims(tokenStr, &claims{}, func(t *jwt.Token) (any, error) {
+		if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
+			return nil, errors.New("unexpected signing method")
+		}
+		return jwtSecret, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	c, ok := tok.Claims.(*claims)
+	if !ok || !tok.Valid {
+		return nil, errors.New("invalid token")
+	}
+	return c, nil
+}
+
+func tokenFromRequest(r *http.Request) (*claims, error) {
+	// Try Authorization header first
+	auth := r.Header.Get("Authorization")
+	if strings.HasPrefix(auth, "Bearer ") {
+		return parseToken(strings.TrimPrefix(auth, "Bearer "))
+	}
+	// Fall back to cookie
+	cookie, err := r.Cookie("session")
+	if err != nil {
+		return nil, errors.New("no token")
+	}
+	return parseToken(cookie.Value)
+}
+
+// ── Middleware ────────────────────────────────────────────────────────────────
+
+func requireRole(roles ...Role) func(http.HandlerFunc) http.HandlerFunc {
+	allowed := make(map[Role]bool, len(roles))
+	for _, r := range roles {
+		allowed[r] = true
+	}
+	return func(next http.HandlerFunc) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			c, err := tokenFromRequest(r)
+			if err != nil {
+				writeErr(w, http.StatusUnauthorized, "unauthorized")
+				return
+			}
+			if !allowed[c.Role] {
+				writeErr(w, http.StatusForbidden, "forbidden")
+				return
+			}
+			next(w, r)
+		}
+	}
+}

@@ -59,6 +59,14 @@ CREATE TABLE IF NOT EXISTS bookings (
     special_requests  TEXT     NOT NULL DEFAULT '',
     status            TEXT     NOT NULL DEFAULT 'pending',
     created_at        DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS users (
+    id            TEXT     PRIMARY KEY,
+    email         TEXT     NOT NULL UNIQUE,
+    password_hash TEXT     NOT NULL,
+    role          TEXT     NOT NULL DEFAULT 'NORMAL_USER',
+    created_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );`
 
 func migrate(db *sql.DB) error {
@@ -322,4 +330,79 @@ func dbDeleteBooking(db *sql.DB, id string) error {
 		return err
 	}
 	return tx.Commit()
+}
+
+// ── Users ─────────────────────────────────────────────────────────────────────
+
+func dbCreateUser(db *sql.DB, email, passwordHash string, role Role) (*User, error) {
+id := genID()
+_, err := db.Exec(
+`INSERT INTO users (id, email, password_hash, role) VALUES (?, ?, ?, ?)`,
+id, email, passwordHash, role,
+)
+if err != nil {
+return nil, err
+}
+return dbGetUserByID(db, id)
+}
+
+func dbGetUserByEmail(db *sql.DB, email string) (*User, error) {
+u := &User{}
+err := db.QueryRow(
+`SELECT id, email, password_hash, role, created_at FROM users WHERE email = ?`, email,
+).Scan(&u.ID, &u.Email, &u.PasswordHash, &u.Role, &u.CreatedAt)
+if err == sql.ErrNoRows {
+return nil, nil
+}
+return u, err
+}
+
+func dbGetUserByID(db *sql.DB, id string) (*User, error) {
+u := &User{}
+err := db.QueryRow(
+`SELECT id, email, password_hash, role, created_at FROM users WHERE id = ?`, id,
+).Scan(&u.ID, &u.Email, &u.PasswordHash, &u.Role, &u.CreatedAt)
+if err == sql.ErrNoRows {
+return nil, nil
+}
+return u, err
+}
+
+func dbListUsers(db *sql.DB) ([]*User, error) {
+rows, err := db.Query(`SELECT id, email, password_hash, role, created_at FROM users ORDER BY created_at`)
+if err != nil {
+return nil, err
+}
+defer rows.Close()
+var users []*User
+for rows.Next() {
+u := &User{}
+if err := rows.Scan(&u.ID, &u.Email, &u.PasswordHash, &u.Role, &u.CreatedAt); err != nil {
+return nil, err
+}
+users = append(users, u)
+}
+if users == nil {
+users = []*User{}
+}
+return users, rows.Err()
+}
+
+func dbUpdateUserRole(db *sql.DB, id string, role Role) (*User, error) {
+_, err := db.Exec(`UPDATE users SET role = ? WHERE id = ?`, role, id)
+if err != nil {
+return nil, err
+}
+return dbGetUserByID(db, id)
+}
+
+func dbDeleteUser(db *sql.DB, id string) error {
+_, err := db.Exec(`DELETE FROM users WHERE id = ?`, id)
+return err
+}
+
+func dbCountUsers(db *sql.DB) (int, error) {
+var count int
+err := db.QueryRow(`SELECT COUNT(*) FROM users`).Scan(&count)
+return count, err
 }

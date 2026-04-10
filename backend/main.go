@@ -21,24 +21,40 @@ func main() {
 	if err := seedIfEmpty(db); err != nil {
 		log.Fatalf("seed: %v", err)
 	}
+	if err := seedSuperAdmin(db); err != nil {
+		log.Fatalf("seed admin: %v", err)
+	}
 
 	h := newHandler(db)
 	mux := http.NewServeMux()
 
-	// ── Models CRUD ──────────────────────────────────────────────────────
-	mux.HandleFunc("GET /api/models", h.listModels)
-	mux.HandleFunc("POST /api/models", h.createModel)
-	mux.HandleFunc("GET /api/models/{id}", h.getModel)
-	mux.HandleFunc("PUT /api/models/{id}", h.updateModel)
-	mux.HandleFunc("DELETE /api/models/{id}", h.deleteModel)
-	mux.HandleFunc("PUT /api/models/{id}/slots", h.updateSlots)
+	// ── Auth ─────────────────────────────────────────────────────────────
+	mux.HandleFunc("POST /api/auth/register", h.register)
+	mux.HandleFunc("POST /api/auth/login", h.login)
+	mux.HandleFunc("GET /api/auth/me", h.me)
 
-	// ── Bookings CRUD ────────────────────────────────────────────────────
-	mux.HandleFunc("GET /api/bookings", h.listBookings)
-	mux.HandleFunc("POST /api/bookings", h.createBooking)
-	mux.HandleFunc("GET /api/bookings/{id}", h.getBooking)
-	mux.HandleFunc("PUT /api/bookings/{id}", h.updateBooking)
-	mux.HandleFunc("DELETE /api/bookings/{id}", h.deleteBooking)
+	// ── User management (SUPER_ADMIN only) ───────────────────────────────
+	superAdmin := requireRole(RoleSuperAdmin)
+	mux.HandleFunc("GET /api/users", superAdmin(h.listUsers))
+	mux.HandleFunc("PUT /api/users/{id}/role", superAdmin(h.updateUserRole))
+	mux.HandleFunc("DELETE /api/users/{id}", superAdmin(h.deleteUser))
+
+	// ── Models CRUD (write: ADMIN+) ──────────────────────────────────────
+	adminPlus := requireRole(RoleAdmin, RoleSuperAdmin)
+	mux.HandleFunc("GET /api/models", h.listModels)
+	mux.HandleFunc("POST /api/models", adminPlus(h.createModel))
+	mux.HandleFunc("GET /api/models/{id}", h.getModel)
+	mux.HandleFunc("PUT /api/models/{id}", adminPlus(h.updateModel))
+	mux.HandleFunc("DELETE /api/models/{id}", adminPlus(h.deleteModel))
+	mux.HandleFunc("PUT /api/models/{id}/slots", adminPlus(h.updateSlots))
+
+	// ── Bookings CRUD (create: any auth; manage: ADMIN+) ─────────────────
+	anyAuth := requireRole(RoleNormalUser, RoleAdmin, RoleSuperAdmin)
+	mux.HandleFunc("GET /api/bookings", adminPlus(h.listBookings))
+	mux.HandleFunc("POST /api/bookings", anyAuth(h.createBooking))
+	mux.HandleFunc("GET /api/bookings/{id}", adminPlus(h.getBooking))
+	mux.HandleFunc("PUT /api/bookings/{id}", adminPlus(h.updateBooking))
+	mux.HandleFunc("DELETE /api/bookings/{id}", adminPlus(h.deleteBooking))
 
 	port := os.Getenv("PORT")
 	if port == "" {

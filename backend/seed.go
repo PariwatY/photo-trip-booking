@@ -121,3 +121,24 @@ var initialModels = []*Model{
 		},
 	},
 }
+
+func seedSuperAdmin(db *sql.DB) error {
+count, err := dbCountUsers(db)
+if err != nil {
+return err
+}
+if count > 0 {
+return nil
+}
+log.Println("Seeding default SUPER_ADMIN user…")
+hash, err := hashPassword("admin1234")
+if err != nil {
+return err
+}
+_, err = dbCreateUser(db, "admin@girltrip.com", hash, RoleSuperAdmin)
+if err != nil {
+return err
+}
+log.Println("Default SUPER_ADMIN created: admin@girltrip.com / admin1234")
+return nil
+}

@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { cookies } from "next/headers";
 
 const API_URL = process.env.API_URL ?? "http://localhost:8080";
 
@@ -14,6 +15,10 @@ export async function submitBooking(
   _prevState: BookingState,
   formData: FormData
 ): Promise<BookingState> {
+  const jar = await cookies();
+  const token = jar.get("session")?.value;
+  if (!token) return { error: "กรุณาเข้าสู่ระบบก่อนทำการจอง" };
+
   const modelId = formData.get("modelId") as string;
   const numPhotographers = Number(formData.get("numPhotographers") ?? 1);
   const startDate = formData.get("startDate") as string;
@@ -35,7 +40,10 @@ export async function submitBooking(
   try {
     const res = await fetch(`${API_URL}/api/bookings`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
       body: JSON.stringify({
         modelId,
         numPhotographers,

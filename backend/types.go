@@ -2,6 +2,50 @@ package main
 
 import "time"
 
+// ── User / Auth ───────────────────────────────────────────────────────────────
+
+type Role string
+
+const (
+	RoleSuperAdmin  Role = "SUPER_ADMIN"
+	RoleAdmin       Role = "ADMIN"
+	RoleNormalUser  Role = "NORMAL_USER"
+)
+
+type User struct {
+	ID           string    `json:"id"`
+	Email        string    `json:"email"`
+	PasswordHash string    `json:"-"`
+	Role         Role      `json:"role"`
+	CreatedAt    time.Time `json:"createdAt"`
+}
+
+type registerRequest struct {
+	Email    string `json:"email"`
+	Password string `json:"password"`
+}
+
+type loginRequest struct {
+	Email    string `json:"email"`
+	Password string `json:"password"`
+}
+
+type loginResponse struct {
+	Token string `json:"token"`
+	User  User   `json:"user"`
+}
+
+type updateRoleRequest struct {
+	Role Role `json:"role"`
+}
+
+// Claims embedded in JWT
+type jwtClaims struct {
+	UserID string `json:"userId"`
+	Email  string `json:"email"`
+	Role   Role   `json:"role"`
+}
+
 // Model represents a female model available for photo-trip sessions.
 type Model struct {
 	ID               string           `json:"id"`

@@ -289,3 +289,139 @@ func (h *handler) deleteBooking(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
+
+// ── Auth handlers ─────────────────────────────────────────────────────────────
+
+// POST /api/auth/register
+func (h *handler) register(w http.ResponseWriter, r *http.Request) {
+var req registerRequest
+if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+writeErr(w, 400, "invalid request")
+return
+}
+if req.Email == "" || req.Password == "" {
+writeErr(w, 400, "email and password are required")
+return
+}
+if len(req.Password) < 6 {
+writeErr(w, 400, "password must be at least 6 characters")
+return
+}
+existing, _ := dbGetUserByEmail(h.db, req.Email)
+if existing != nil {
+writeErr(w, 409, "email already in use")
+return
+}
+hash, err := hashPassword(req.Password)
+if err != nil {
+writeErr(w, 500, "server error")
+return
+}
+user, err := dbCreateUser(h.db, req.Email, hash, RoleNormalUser)
+if err != nil {
+log.Printf("register: %v", err)
+writeErr(w, 500, "database error")
+return
+}
+token, err := generateToken(user.ID, user.Email, user.Role)
+if err != nil {
+writeErr(w, 500, "could not generate token")
+return
+}
+writeJSON(w, 201, loginResponse{Token: token, User: *user})
+}
+
+// POST /api/auth/login
+func (h *handler) login(w http.ResponseWriter, r *http.Request) {
+var req loginRequest
+if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+writeErr(w, 400, "invalid request")
+return
+}
+user, err := dbGetUserByEmail(h.db, req.Email)
+if err != nil {
+log.Printf("login: %v", err)
+writeErr(w, 500, "database error")
+return
+}
+if user == nil || !checkPassword(user.PasswordHash, req.Password) {
+writeErr(w, 401, "invalid email or password")
+return
+}
+token, err := generateToken(user.ID, user.Email, user.Role)
+if err != nil {
+writeErr(w, 500, "could not generate token")
+return
+}
+writeJSON(w, 200, loginResponse{Token: token, User: *user})
+}
+
+// GET /api/auth/me
+func (h *handler) me(w http.ResponseWriter, r *http.Request) {
+c, err := tokenFromRequest(r)
+if err != nil {
+writeErr(w, 401, "unauthorized")
+return
+}
+user, err := dbGetUserByID(h.db, c.UserID)
+if err != nil || user == nil {
+writeErr(w, 404, "user not found")
+return
+}
+writeJSON(w, 200, user)
+}
+
+// ── User management (SUPER_ADMIN) ─────────────────────────────────────────────
+
+// GET /api/users
+func (h *handler) listUsers(w http.ResponseWriter, r *http.Request) {
+users, err := dbListUsers(h.db)
+if err != nil {
+log.Printf("listUsers: %v", err)
+writeErr(w, 500, "database error")
+return
+}
+writeJSON(w, 200, users)
+}
+
+// PUT /api/users/{id}/role
+func (h *handler) updateUserRole(w http.ResponseWriter, r *http.Request) {
+id := r.PathValue("id")
+var req updateRoleRequest
+if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+writeErr(w, 400, "invalid request")
+return
+}
+if req.Role != RoleSuperAdmin && req.Role != RoleAdmin && req.Role != RoleNormalUser {
+writeErr(w, 400, "invalid role")
+return
+}
+user, err := dbUpdateUserRole(h.db, id, req.Role)
+if err != nil {
+log.Printf("updateUserRole: %v", err)
+writeErr(w, 500, "database error")
+return
+}
+if user == nil {
+writeErr(w, 404, "user not found")
+return
+}
+writeJSON(w, 200, user)
+}
+
+// DELETE /api/users/{id}
+func (h *handler) deleteUser(w http.ResponseWriter, r *http.Request) {
+id := r.PathValue("id")
+// Prevent self-deletion
+c, _ := tokenFromRequest(r)
+if c != nil && c.UserID == id {
+writeErr(w, 400, "cannot delete yourself")
+return
+}
+if err := dbDeleteUser(h.db, id); err != nil {
+log.Printf("deleteUser: %v", err)
+writeErr(w, 500, "database error")
+return
+}
+w.WriteHeader(http.StatusNoContent)
+}
