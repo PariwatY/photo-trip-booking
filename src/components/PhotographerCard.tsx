@@ -11,7 +11,7 @@ export default function ModelCard({ model }: { model: Model }) {
     <article className="group overflow-hidden rounded-[20px] bg-white shadow-card transition hover:-translate-y-0.5 hover:shadow-hover">
       <div className="relative aspect-[4/3] overflow-hidden">
         <Image
-          src={model.portfolio[0].url}
+          src={model.portfolio?.[0]?.url ?? model.avatar ?? "/placeholder.jpg"}
           alt={`${model.name} portfolio sample`}
           fill
           className="object-cover transition duration-300 group-hover:scale-[1.04]"
