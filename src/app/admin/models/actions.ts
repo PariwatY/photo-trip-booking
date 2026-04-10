@@ -68,6 +68,7 @@ export async function createModelAction(
 
 export async function updateModelAction(
   id: string,
+  _prevState: ModelFormState,
   formData: FormData
 ): Promise<ModelFormState> {
   const token = await getApiToken();
