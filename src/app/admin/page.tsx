@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { getModels, getBookings } from "@/lib/api";
 import { getApiToken } from "@/lib/session";
 import AdminForm from "./AdminForm";
@@ -14,10 +15,29 @@ export default async function AdminPage() {
 
   return (
     <div className="mx-auto w-full max-w-[1100px] px-4 py-8 md:px-6 md:py-10">
-      <div className="mb-8">
-        <p className="mb-2 text-sm font-semibold text-[#e84393]">Admin Dashboard</p>
-        <h1 className="text-3xl font-bold tracking-[-0.44px] text-[#222222]">จัดการโมเดล</h1>
-        <p className="mt-2 text-sm text-[#6a6a6a]">ตั้งค่าจำนวนช่างภาพสูงสุดที่รับได้ · ข้อมูลจาก Go API</p>
+      <div className="mb-8 flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <p className="mb-2 text-sm font-semibold text-[#e84393]">Admin Dashboard</p>
+          <h1 className="text-3xl font-bold tracking-[-0.44px] text-[#222222]">Dashboard</h1>
+          <p className="mt-2 text-sm text-[#6a6a6a]">ภาพรวมระบบ GirlTrip · ข้อมูลจาก Go API</p>
+        </div>
+        <div className="flex flex-wrap gap-3">
+          <Link
+            href="/admin/models"
+            className="inline-flex items-center gap-2 rounded-lg bg-[#e84393] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#c2185b]"
+          >
+            <svg width="16" height="16" fill="none" stroke="currentColor" strokeWidth={2.5} viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
+            </svg>
+            จัดการโมเดล
+          </Link>
+          <Link
+            href="/admin/users"
+            className="inline-flex items-center gap-2 rounded-lg border border-[#c1c1c1] px-4 py-2.5 text-sm font-semibold text-[#222222] transition hover:bg-[#f5f5f5]"
+          >
+            จัดการผู้ใช้
+          </Link>
+        </div>
       </div>
 
       {/* Summary */}
