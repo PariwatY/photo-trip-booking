@@ -10,11 +10,9 @@ export default async function BookPage({ searchParams }: BookPageProps) {
   const params = await searchParams;
   const token = await getApiToken();
 
-  const [models, loyalty] = await Promise.all([
-    getModels(),
-    getLoyalty(token),
-  ]);
-  const defaultModelId = (models.find((m) => m.id === params.model) ?? models[0]).id;
+  const [allModels, loyalty] = await Promise.all([getModels(), getLoyalty(token)]);
+  const models = allModels.filter((m) => m.available);
+  const defaultModelId = (models.find((m) => m.id === params.model) ?? models[0])?.id ?? "";
 
   return (
     <div className="mx-auto w-full max-w-[900px] px-4 py-8 md:py-10">

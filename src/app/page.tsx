@@ -2,7 +2,7 @@ import ModelCard from "@/components/PhotographerCard";
 import { getModels } from "@/lib/api";
 
 export default async function HomePage() {
-  const models = await getModels();
+  const models = (await getModels()).filter((m) => m.available);
 
   return (
     <div className="mx-auto w-full max-w-[1440px] px-4 py-8 md:px-6 md:py-10">
