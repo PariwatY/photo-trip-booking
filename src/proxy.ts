@@ -6,6 +6,17 @@ const secret = new TextEncoder().encode(
   process.env.SESSION_SECRET ?? "dev-secret-change-in-production"
 );
 
+/** 15 minutes idle = kick out */
+const IDLE_TIMEOUT_MS = 15 * 60 * 1000;
+/** 30 minutes absolute max (matches JWT exp) */
+const SESSION_MAX_AGE_S = 30 * 60;
+
+const cookieBase = {
+  httpOnly: true,
+  sameSite: "lax" as const,
+  path: "/",
+};
+
 async function getRole(req: NextRequest): Promise<Role | null> {
   const token = req.cookies.get("session")?.value;
   if (!token) return null;
@@ -17,10 +28,34 @@ async function getRole(req: NextRequest): Promise<Role | null> {
   }
 }
 
-export async function proxy(req: NextRequest) {
-  const { pathname } = req.nextUrl;
+function redirectToLogin(req: NextRequest, pathname: string): NextResponse {
+  const url = req.nextUrl.clone();
+  url.pathname = "/login";
+  url.searchParams.set("from", pathname);
+  const res = NextResponse.redirect(url);
+  res.cookies.delete("session");
+  res.cookies.delete("lastActivity");
+  return res;
+}
 
-  // SUPER_ADMIN only routes
+export async function proxy(req: NextRequest): Promise<NextResponse> {
+  const { pathname } = req.nextUrl;
+  const hasSession = !!req.cookies.get("session")?.value;
+
+  // ── Idle & activity tracking ───────────────────────────────────────────────
+  if (hasSession) {
+    const lastActivityStr = req.cookies.get("lastActivity")?.value;
+    const now = Date.now();
+
+    if (!lastActivityStr || now - parseInt(lastActivityStr, 10) > IDLE_TIMEOUT_MS) {
+      // Idle for more than 15 minutes — expire the session
+      return redirectToLogin(req, pathname);
+    }
+  }
+
+  // ── Role-based route guards ────────────────────────────────────────────────
+
+  // SUPER_ADMIN only
   if (pathname.startsWith("/admin/users")) {
     const role = await getRole(req);
     if (role !== "SUPER_ADMIN") {
@@ -31,7 +66,7 @@ export async function proxy(req: NextRequest) {
     }
   }
 
-  // ADMIN or SUPER_ADMIN routes
+  // ADMIN or SUPER_ADMIN
   if (pathname.startsWith("/admin")) {
     const role = await getRole(req);
     if (role !== "ADMIN" && role !== "SUPER_ADMIN") {
@@ -42,20 +77,33 @@ export async function proxy(req: NextRequest) {
     }
   }
 
-  // Any authenticated user routes
+  // Any authenticated user
   if (pathname.startsWith("/book")) {
     const role = await getRole(req);
     if (!role) {
-      const url = req.nextUrl.clone();
-      url.pathname = "/login";
-      url.searchParams.set("from", pathname);
-      return NextResponse.redirect(url);
+      return redirectToLogin(req, pathname);
     }
   }
 
-  return NextResponse.next();
+  // ── Refresh sliding idle window ────────────────────────────────────────────
+  const res = NextResponse.next();
+  if (hasSession) {
+    res.cookies.set("lastActivity", String(Date.now()), {
+      ...cookieBase,
+      maxAge: SESSION_MAX_AGE_S,
+      secure: process.env.NODE_ENV === "production",
+    });
+  }
+
+  return res;
 }
 
 export const config = {
-  matcher: ["/admin/:path*", "/book/:path*", "/unauthorized"],
+  matcher: [
+    /*
+     * Run on all routes except Next.js internals and static files.
+     * This ensures idle tracking works across the whole site.
+     */
+    "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
+  ],
 };

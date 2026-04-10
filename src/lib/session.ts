@@ -11,13 +11,20 @@ export interface SessionPayload {
 }
 
 const SESSION_COOKIE = "session";
-const secret = new TextEncoder().encode(process.env.SESSION_SECRET ?? "dev-secret-change-in-production");
+const ACTIVITY_COOKIE = "lastActivity";
+
+/** 30 minutes absolute max session */
+const SESSION_MAX_AGE = 30 * 60; // seconds
+
+const secret = new TextEncoder().encode(
+  process.env.SESSION_SECRET ?? "dev-secret-change-in-production"
+);
 
 export async function encrypt(payload: SessionPayload): Promise<string> {
   return new SignJWT({ ...payload })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
-    .setExpirationTime("7d")
+    .setExpirationTime(`${SESSION_MAX_AGE}s`)
     .sign(secret);
 }
 
@@ -30,21 +37,25 @@ export async function decrypt(token: string): Promise<SessionPayload | null> {
   }
 }
 
+const cookieOpts = (maxAge: number) => ({
+  httpOnly: true,
+  secure: process.env.NODE_ENV === "production",
+  sameSite: "lax" as const,
+  path: "/",
+  maxAge,
+});
+
 export async function createSession(payload: SessionPayload): Promise<void> {
   const token = await encrypt(payload);
   const jar = await cookies();
-  jar.set(SESSION_COOKIE, token, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
-    path: "/",
-    maxAge: 60 * 60 * 24 * 7, // 7 days
-  });
+  jar.set(SESSION_COOKIE, token, cookieOpts(SESSION_MAX_AGE));
+  jar.set(ACTIVITY_COOKIE, String(Date.now()), cookieOpts(SESSION_MAX_AGE));
 }
 
 export async function deleteSession(): Promise<void> {
   const jar = await cookies();
   jar.delete(SESSION_COOKIE);
+  jar.delete(ACTIVITY_COOKIE);
 }
 
 export async function getSession(): Promise<SessionPayload | null> {
