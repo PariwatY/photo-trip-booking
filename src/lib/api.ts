@@ -96,17 +96,23 @@ export async function updateModelSlots(id: string, maxPhotographers: number): Pr
 
 // ── Bookings ──────────────────────────────────────────────────────────────────
 
-export async function getBookings(modelId?: string): Promise<Booking[]> {
+export async function getBookings(modelId?: string, token?: string): Promise<Booking[]> {
   const url = modelId
     ? `${API_URL}/api/bookings?modelId=${modelId}`
     : `${API_URL}/api/bookings`;
-  const res = await fetch(url, { cache: "no-store" });
+  const res = await fetch(url, {
+    cache: "no-store",
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
   if (!res.ok) throw new Error("Failed to fetch bookings");
   return res.json();
 }
 
-export async function getBooking(id: string): Promise<Booking | null> {
-  const res = await fetch(`${API_URL}/api/bookings/${id}`, { cache: "no-store" });
+export async function getBooking(id: string, token?: string): Promise<Booking | null> {
+  const res = await fetch(`${API_URL}/api/bookings/${id}`, {
+    cache: "no-store",
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
   if (res.status === 404) return null;
   if (!res.ok) throw new Error("Failed to fetch booking");
   return res.json();

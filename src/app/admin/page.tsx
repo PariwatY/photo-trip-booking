@@ -1,10 +1,14 @@
 import { getModels, getBookings } from "@/lib/api";
+import { cookies } from "next/headers";
 import AdminForm from "./AdminForm";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminPage() {
-  const [models, bookings] = await Promise.all([getModels(), getBookings()]);
+  const jar = await cookies();
+  const token = jar.get("session")?.value ?? "";
+
+  const [models, bookings] = await Promise.all([getModels(), getBookings(undefined, token)]);
 
   const totalBooked = models.reduce((s, m) => s + m.currentBookings, 0);
   const totalSlots  = models.reduce((s, m) => s + m.maxPhotographers, 0);
