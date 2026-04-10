@@ -27,7 +27,11 @@ export async function loginAction(_prev: AuthState, formData: FormData): Promise
   }
 
   const data = await res.json();
-  await createSession({ userId: data.user.id, email: data.user.email, role: data.user.role });
+  // Store both a Next.js session JWT and the raw Go JWT
+  await createSession(
+    { userId: data.user.id, email: data.user.email, role: data.user.role },
+    data.token, // raw Go-signed JWT
+  );
   redirect("/");
 }
 
@@ -52,6 +56,9 @@ export async function registerAction(_prev: AuthState, formData: FormData): Prom
   }
 
   const data = await res.json();
-  await createSession({ userId: data.user.id, email: data.user.email, role: data.user.role });
+  await createSession(
+    { userId: data.user.id, email: data.user.email, role: data.user.role },
+    data.token,
+  );
   redirect("/");
 }

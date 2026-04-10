@@ -1,13 +1,12 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { cookies } from "next/headers";
+import { getApiToken } from "@/lib/session";
 
 const API_URL = process.env.API_URL ?? "http://localhost:8080";
 
 export async function updateMaxPhotographers(modelId: string, max: number) {
-  const jar = await cookies();
-  const token = jar.get("session")?.value ?? "";
+  const token = await getApiToken();
   await fetch(`${API_URL}/api/models/${modelId}/slots`, {
     method: "PUT",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },

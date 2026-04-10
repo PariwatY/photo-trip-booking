@@ -1,12 +1,11 @@
 import { getModels, getBookings } from "@/lib/api";
-import { cookies } from "next/headers";
+import { getApiToken } from "@/lib/session";
 import AdminForm from "./AdminForm";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminPage() {
-  const jar = await cookies();
-  const token = jar.get("session")?.value ?? "";
+  const token = await getApiToken();
 
   const [models, bookings] = await Promise.all([getModels(), getBookings(undefined, token)]);
 

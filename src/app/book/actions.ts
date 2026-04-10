@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { cookies } from "next/headers";
+import { getApiToken } from "@/lib/session";
 
 const API_URL = process.env.API_URL ?? "http://localhost:8080";
 
@@ -22,8 +22,7 @@ export async function submitBooking(
   _prevState: BookingState,
   formData: FormData
 ): Promise<BookingState> {
-  const jar = await cookies();
-  const token = jar.get("session")?.value;
+  const token = await getApiToken();
   if (!token) return { error: "กรุณาเข้าสู่ระบบก่อนทำการจอง" };
 
   const modelId = formData.get("modelId") as string;

@@ -1,4 +1,4 @@
-import { cookies } from "next/headers";
+import { getApiToken } from "@/lib/session";
 import { getModels, getLoyalty } from "@/lib/api";
 import BookingForm from "./BookingForm";
 
@@ -8,8 +8,7 @@ interface BookPageProps {
 
 export default async function BookPage({ searchParams }: BookPageProps) {
   const params = await searchParams;
-  const jar = await cookies();
-  const token = jar.get("session")?.value ?? "";
+  const token = await getApiToken();
 
   const [models, loyalty] = await Promise.all([
     getModels(),

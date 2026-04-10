@@ -1,14 +1,12 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { getSession } from "@/lib/session";
-import { cookies } from "next/headers";
+import { getSession, getApiToken } from "@/lib/session";
 
 const API_URL = process.env.API_URL ?? "http://localhost:8080";
 
 async function authHeader() {
-  const jar = await cookies();
-  const token = jar.get("session")?.value ?? "";
+  const token = await getApiToken();
   return { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
 }
 
