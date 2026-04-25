@@ -30,10 +30,23 @@ async function getRole(req: NextRequest): Promise<Role | null> {
   }
 }
 
+/** Returns true only for safe internal paths — prevents open-redirect abuse */
+function isSafeInternalPath(path: string): boolean {
+  return (
+    typeof path === "string" &&
+    path.startsWith("/") &&
+    !path.startsWith("//") &&
+    !path.includes("\\") &&
+    !/^\/[^/]*:/.test(path)
+  );
+}
+
 function redirectToLogin(req: NextRequest, pathname: string): NextResponse {
   const url = req.nextUrl.clone();
   url.pathname = "/login";
-  url.searchParams.set("from", pathname);
+  if (isSafeInternalPath(pathname)) {
+    url.searchParams.set("from", pathname);
+  }
   const res = NextResponse.redirect(url);
   res.cookies.delete("session");
   res.cookies.delete("lastActivity");

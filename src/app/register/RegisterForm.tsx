@@ -18,12 +18,12 @@ export default function RegisterForm() {
 
       <label className="block space-y-2">
         <span className="text-sm font-semibold text-[#222222]">รหัสผ่าน</span>
-        <input type="password" name="password" required placeholder="อย่างน้อย 6 ตัวอักษร" className={inputCls} />
+        <input type="password" name="password" required minLength={8} maxLength={128} placeholder="อย่างน้อย 8 ตัวอักษร" className={inputCls} />
       </label>
 
       <label className="block space-y-2">
         <span className="text-sm font-semibold text-[#222222]">ยืนยันรหัสผ่าน</span>
-        <input type="password" name="confirm" required placeholder="••••••••" className={inputCls} />
+        <input type="password" name="confirm" required minLength={8} maxLength={128} placeholder="••••••••" className={inputCls} />
       </label>
 
       {state.error && (

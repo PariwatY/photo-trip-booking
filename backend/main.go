@@ -54,7 +54,7 @@ func main() {
 	// ── Bookings CRUD (create: any auth; manage: ADMIN+) ─────────────────
 	anyAuth := requireRole(RoleNormalUser, RoleAdmin, RoleSuperAdmin)
 	mux.HandleFunc("GET /api/bookings", adminPlus(h.listBookings))
-	mux.HandleFunc("POST /api/bookings", anyAuth(h.createBooking))
+	mux.HandleFunc("POST /api/bookings", withAPIRateLimit(anyAuth(h.createBooking)))
 	mux.HandleFunc("GET /api/bookings/{id}", adminPlus(h.getBooking))
 	mux.HandleFunc("PUT /api/bookings/{id}", adminPlus(h.updateBooking))
 	mux.HandleFunc("DELETE /api/bookings/{id}", adminPlus(h.deleteBooking))
@@ -66,7 +66,7 @@ func main() {
 	mux.HandleFunc("GET /api/trips/{id}", h.getTrip)
 	mux.HandleFunc("PUT /api/trips/{id}", adminPlus(h.updateTrip))
 	mux.HandleFunc("DELETE /api/trips/{id}", adminPlus(h.deleteTrip))
-	mux.HandleFunc("POST /api/trips/{id}/book", anyAuth(h.bookTrip))
+	mux.HandleFunc("POST /api/trips/{id}/book", withAPIRateLimit(anyAuth(h.bookTrip)))
 	mux.HandleFunc("GET /api/trips/{id}/bookings", adminPlus(h.listTripBookings))
 	mux.HandleFunc("PUT /api/trips/{id}/bookings/{bookingId}", adminPlus(h.updateTripBookingStatus))
 	mux.HandleFunc("GET /api/trips/{id}/my-price", anyAuth(h.getMyTripPrice))

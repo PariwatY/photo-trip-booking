@@ -164,22 +164,22 @@ export default function BookingForm({
           <label className="space-y-2 md:col-span-2">
             <span className="text-sm font-semibold text-[#222222]">สถานที่ถ่ายรูป</span>
             <input type="text" name="destination" placeholder="เช่น Bali, Indonesia"
-              required className={inputCls} />
+              required maxLength={255} className={inputCls} />
           </label>
 
           <label className="space-y-2">
             <span className="text-sm font-semibold text-[#222222]">ชื่อผู้ติดต่อ</span>
-            <input type="text" name="contactName" required className={inputCls} />
+            <input type="text" name="contactName" required maxLength={100} className={inputCls} />
           </label>
 
           <label className="space-y-2">
             <span className="text-sm font-semibold text-[#222222]">อีเมล</span>
-            <input type="email" name="contactEmail" required className={inputCls} />
+            <input type="email" name="contactEmail" required maxLength={254} className={inputCls} />
           </label>
 
           <label className="space-y-2">
             <span className="text-sm font-semibold text-[#222222]">เบอร์โทรศัพท์</span>
-            <input type="tel" name="contactPhone" placeholder="+66 8x xxx xxxx" className={inputCls} />
+            <input type="tel" name="contactPhone" placeholder="+66 8x xxx xxxx" maxLength={30} className={inputCls} />
           </label>
 
           <div className="space-y-2">
@@ -200,6 +200,7 @@ export default function BookingForm({
             <span className="text-sm font-semibold text-[#222222]">รายละเอียดเพิ่มเติม</span>
             <textarea name="specialRequests" rows={4}
               placeholder="บอก mood & tone ที่อยากได้, โลเคชันที่สนใจ, หรือ reference style"
+              maxLength={1000}
               className={inputCls} />
           </label>
         </div>

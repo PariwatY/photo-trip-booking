@@ -68,6 +68,7 @@ func withCORS(next http.Handler) http.Handler {
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
 		w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
 
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
@@ -129,19 +130,50 @@ func (rl *rateLimiter) cleanup() {
 // Global auth rate limiter: 10 attempts per IP per minute.
 var authLimiter = newRateLimiter(10, time.Minute)
 
+// General API rate limiter: 120 requests per IP per minute.
+var apiLimiter = newRateLimiter(120, time.Minute)
+
+func clientIP(r *http.Request) string {
+	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+		return strings.TrimSpace(strings.SplitN(xff, ",", 2)[0])
+	}
+	return r.RemoteAddr
+}
+
 func withAuthRateLimit(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		ip := r.RemoteAddr
-		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-			ip = strings.SplitN(xff, ",", 2)[0]
-		}
-		if !authLimiter.Allow(strings.TrimSpace(ip)) {
+		if !authLimiter.Allow(clientIP(r)) {
 			writeErr(w, http.StatusTooManyRequests, "too many requests — try again later")
 			return
 		}
 		next(w, r)
 	}
 }
+
+func withAPIRateLimit(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !apiLimiter.Allow(clientIP(r)) {
+			writeErr(w, http.StatusTooManyRequests, "too many requests — try again later")
+			return
+		}
+		next(w, r)
+	}
+}
+
+// ── Input size constants ──────────────────────────────────────────────────────
+
+const (
+	maxTitleLen          = 255
+	maxDescLen           = 2000
+	maxContactNameLen    = 100
+	maxContactEmailLen   = 254 // RFC 5321
+	maxContactPhoneLen   = 30
+	maxDestinationLen    = 255
+	maxSpecialReqLen     = 1000
+	maxNoteLen           = 500
+)
+
+func strLimit(s string, max int) bool { return len(s) <= max }
 
 // ── Models ────────────────────────────────────────────────────────────────────
 
@@ -475,7 +507,7 @@ return
 }
 existing, _ := dbGetUserByEmail(h.db, req.Email)
 if existing != nil {
-writeErr(w, 409, "email already in use")
+writeErr(w, 409, "registration could not be completed")
 return
 }
 hash, err := hashPassword(req.Password)
@@ -604,7 +636,7 @@ return
 }
 existing, _ := dbGetUserByEmail(h.db, req.Email)
 if existing != nil {
-writeErr(w, 409, "email already in use")
+writeErr(w, 409, "registration could not be completed")
 return
 }
 hash, err := hashPassword(req.Password)
@@ -742,6 +774,11 @@ if !isValidHTTPSURL(req.BannerImage) {
 writeErr(w, 400, "bannerImage must be a valid http/https URL")
 return
 }
+if !strLimit(req.Title, maxTitleLen) || !strLimit(req.Description, maxDescLen) ||
+	!strLimit(req.Location, maxDestinationLen) {
+writeErr(w, 400, "one or more fields exceed maximum allowed length")
+return
+}
 if req.MaxPhotographers <= 0 {
 req.MaxPhotographers = 10
 }
@@ -773,6 +810,11 @@ writeJSON(w, 201, ps)
 // PUT /api/trips/{id}
 func (h *handler) updateTrip(w http.ResponseWriter, r *http.Request) {
 id := r.PathValue("id")
+c, err := tokenFromRequest(r)
+if err != nil {
+writeErr(w, http.StatusUnauthorized, "unauthorized")
+return
+}
 ps, err := dbGetTrip(h.db, id)
 if err != nil {
 writeErr(w, 500, "database error")
@@ -780,6 +822,11 @@ return
 }
 if ps == nil {
 writeErr(w, 404, "session not found")
+return
+}
+// ADMIN can only update trips they created; SUPER_ADMIN can update any trip
+if c.Role == RoleAdmin && ps.CreatedBy != c.UserID {
+writeErr(w, http.StatusForbidden, "you can only modify your own trips")
 return
 }
 var req createTripRequest
@@ -823,6 +870,25 @@ writeJSON(w, 200, ps)
 // DELETE /api/trips/{id}
 func (h *handler) deleteTrip(w http.ResponseWriter, r *http.Request) {
 id := r.PathValue("id")
+c, err := tokenFromRequest(r)
+if err != nil {
+writeErr(w, http.StatusUnauthorized, "unauthorized")
+return
+}
+ps, err := dbGetTrip(h.db, id)
+if err != nil {
+writeErr(w, 500, "database error")
+return
+}
+if ps == nil {
+writeErr(w, 404, "session not found")
+return
+}
+// ADMIN can only delete trips they created; SUPER_ADMIN can delete any trip
+if c.Role == RoleAdmin && ps.CreatedBy != c.UserID {
+writeErr(w, http.StatusForbidden, "you can only delete your own trips")
+return
+}
 if err := dbDeleteTrip(h.db, id); err != nil {
 log.Printf("deleteTrip: %v", err)
 writeErr(w, 500, "database error")
@@ -855,6 +921,12 @@ return
 }
 if req.ContactName == "" || req.ContactEmail == "" {
 writeErr(w, 400, "contactName and contactEmail are required")
+return
+}
+// Input size limits
+if !strLimit(req.ContactName, maxContactNameLen) || !strLimit(req.ContactEmail, maxContactEmailLen) ||
+	!strLimit(req.ContactPhone, maxContactPhoneLen) || !strLimit(req.SpecialRequests, maxSpecialReqLen) {
+writeErr(w, 400, "one or more fields exceed maximum allowed length")
 return
 }
 if req.NumPhotographers <= 0 {
@@ -904,6 +976,24 @@ writeJSON(w, 200, bookings)
 // PUT /api/trips/{id}/bookings/{bookingId}
 func (h *handler) updateTripBookingStatus(w http.ResponseWriter, r *http.Request) {
 bookingID := r.PathValue("bookingId")
+tripID := r.PathValue("id")
+c, err := tokenFromRequest(r)
+if err != nil {
+writeErr(w, http.StatusUnauthorized, "unauthorized")
+return
+}
+// ADMIN can only update bookings on trips they created
+if c.Role == RoleAdmin {
+ps, err := dbGetTrip(h.db, tripID)
+if err != nil || ps == nil {
+writeErr(w, 404, "trip not found")
+return
+}
+if ps.CreatedBy != c.UserID {
+writeErr(w, http.StatusForbidden, "you can only manage bookings on your own trips")
+return
+}
+}
 var body struct {
 Status string `json:"status"`
 }
@@ -920,6 +1010,7 @@ if err := dbUpdateTripBookingStatus(h.db, bookingID, body.Status); err != nil {
 writeErr(w, 404, "booking not found")
 return
 }
+log.Printf("AUDIT: user=%s updated trip booking=%s status=%s", c.UserID, bookingID, body.Status)
 writeJSON(w, 200, map[string]string{"status": body.Status})
 }
 
@@ -1044,10 +1135,28 @@ writeJSON(w, 200, o)
 func (h *handler) deletePriceOverride(w http.ResponseWriter, r *http.Request) {
 tripID := r.PathValue("id")
 userID := r.PathValue("userId")
+c, err := tokenFromRequest(r)
+if err != nil {
+writeErr(w, http.StatusUnauthorized, "unauthorized")
+return
+}
+// ADMIN can only delete overrides on trips they created
+if c.Role == RoleAdmin {
+ps, err := dbGetTrip(h.db, tripID)
+if err != nil || ps == nil {
+writeErr(w, 404, "trip not found")
+return
+}
+if ps.CreatedBy != c.UserID {
+writeErr(w, http.StatusForbidden, "you can only manage price overrides on your own trips")
+return
+}
+}
 if err := dbDeletePriceOverride(h.db, tripID, userID); err != nil {
 log.Printf("deletePriceOverride: %v", err)
 writeErr(w, 500, "database error")
 return
 }
+log.Printf("AUDIT: user=%s deleted price override tripID=%s targetUserID=%s", c.UserID, tripID, userID)
 w.WriteHeader(http.StatusNoContent)
 }

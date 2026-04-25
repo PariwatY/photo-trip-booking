@@ -42,7 +42,7 @@ export async function registerAction(_prev: AuthState, formData: FormData): Prom
 
   if (!email || !password) return { error: "กรุณากรอกอีเมลและรหัสผ่าน" };
   if (password !== confirm) return { error: "รหัสผ่านไม่ตรงกัน" };
-  if (password.length < 6) return { error: "รหัสผ่านต้องมีอย่างน้อย 6 ตัวอักษร" };
+  if (password.length < 8) return { error: "รหัสผ่านต้องมีอย่างน้อย 8 ตัวอักษร" };
 
   const res = await fetch(`${API_URL}/api/auth/register`, {
     method: "POST",

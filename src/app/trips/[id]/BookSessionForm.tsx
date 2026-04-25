@@ -77,17 +77,17 @@ export default function BookTripForm({
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <label className="space-y-1.5">
               <span className="text-sm font-semibold text-[#222222]">ชื่อผู้ติดต่อ <span className="text-[#e84393]">*</span></span>
-              <input type="text" name="contactName" required placeholder="กรอกชื่อ-นามสกุล" className={inputCls} />
+              <input type="text" name="contactName" required placeholder="กรอกชื่อ-นามสกุล" maxLength={100} className={inputCls} />
             </label>
 
             <label className="space-y-1.5">
               <span className="text-sm font-semibold text-[#222222]">อีเมล <span className="text-[#e84393]">*</span></span>
-              <input type="email" name="contactEmail" required placeholder="example@email.com" className={inputCls} />
+              <input type="email" name="contactEmail" required placeholder="example@email.com" maxLength={254} className={inputCls} />
             </label>
 
             <label className="space-y-1.5 md:col-span-2">
               <span className="text-sm font-semibold text-[#222222]">เบอร์โทรศัพท์</span>
-              <input type="tel" name="contactPhone" placeholder="+66 8x xxx xxxx" className={inputCls} />
+              <input type="tel" name="contactPhone" placeholder="+66 8x xxx xxxx" maxLength={30} className={inputCls} />
             </label>
           </div>
         </div>
@@ -150,6 +150,7 @@ export default function BookTripForm({
             name="specialRequests"
             rows={3}
             placeholder="แจ้งความต้องการพิเศษ เช่น สไตล์การถ่ายรูป อุปกรณ์ ฯลฯ"
+            maxLength={1000}
             className={inputCls}
           />
         </label>
