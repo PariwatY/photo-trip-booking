@@ -11,6 +11,23 @@ export default function RegisterForm() {
 
   return (
     <form action={formAction} className="space-y-4">
+      <div className="grid grid-cols-2 gap-3">
+        <label className="block space-y-2">
+          <span className="text-sm font-semibold text-[#222222]">ชื่อ</span>
+          <input type="text" name="firstName" required maxLength={100} placeholder="ชื่อ" className={inputCls} />
+        </label>
+        <label className="block space-y-2">
+          <span className="text-sm font-semibold text-[#222222]">นามสกุล</span>
+          <input type="text" name="lastName" required maxLength={100} placeholder="นามสกุล" className={inputCls} />
+        </label>
+      </div>
+
+      <label className="block space-y-2">
+        <span className="text-sm font-semibold text-[#222222]">เบอร์โทรศัพท์</span>
+        <input type="tel" name="mobile" required maxLength={15} placeholder="เช่น 0812345678 หรือ +66812345678" className={inputCls} />
+        <span className="text-xs text-[#6a6a6a]">รองรับเบอร์ไทย: 06x, 08x, 09x</span>
+      </label>
+
       <label className="block space-y-2">
         <span className="text-sm font-semibold text-[#222222]">อีเมล</span>
         <input type="email" name="email" required placeholder="you@example.com" className={inputCls} />
@@ -49,3 +66,4 @@ export default function RegisterForm() {
     </form>
   );
 }
+

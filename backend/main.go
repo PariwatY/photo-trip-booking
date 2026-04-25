@@ -31,6 +31,7 @@ func main() {
 	// ── Auth ─────────────────────────────────────────────────────────────
 	mux.HandleFunc("POST /api/auth/register", withAuthRateLimit(h.register))
 	mux.HandleFunc("POST /api/auth/login", withAuthRateLimit(h.login))
+	mux.HandleFunc("POST /api/auth/login/verify-otp", withAuthRateLimit(h.verifyOTP))
 	mux.HandleFunc("GET /api/auth/me", h.me)
 	mux.HandleFunc("GET /api/auth/loyalty", h.loyalty)
 

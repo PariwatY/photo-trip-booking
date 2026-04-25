@@ -19,12 +19,18 @@ type User struct {
 	Role              Role      `json:"role"`
 	LoyaltyCount      int       `json:"loyaltyCount"`
 	DiscountAvailable bool      `json:"discountAvailable"`
+	FirstName         string    `json:"firstName"`
+	LastName          string    `json:"lastName"`
+	Mobile            string    `json:"mobile"`
 	CreatedAt         time.Time `json:"createdAt"`
 }
 
 type registerRequest struct {
-	Email    string `json:"email"`
-	Password string `json:"password"`
+	Email     string `json:"email"`
+	Password  string `json:"password"`
+	FirstName string `json:"firstName"`
+	LastName  string `json:"lastName"`
+	Mobile    string `json:"mobile"`
 }
 
 type loginRequest struct {
@@ -35,6 +41,18 @@ type loginRequest struct {
 type loginResponse struct {
 	Token string `json:"token"`
 	User  User   `json:"user"`
+}
+
+type loginStepOneResponse struct {
+	OTPRequired  bool   `json:"otpRequired"`
+	PendingToken string `json:"pendingToken"`
+	OTPRef       string `json:"otpRef"`
+	Message      string `json:"message"`
+}
+
+type verifyOTPRequest struct {
+	PendingToken string `json:"pendingToken"`
+	OTP          string `json:"otp"`
 }
 
 type updateRoleRequest struct {

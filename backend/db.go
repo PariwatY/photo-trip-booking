@@ -69,6 +69,12 @@ CREATE TABLE IF NOT EXISTS users (
     role               TEXT     NOT NULL DEFAULT 'NORMAL_USER',
     loyalty_count      INTEGER  NOT NULL DEFAULT 0,
     discount_available INTEGER  NOT NULL DEFAULT 0,
+    first_name         TEXT     NOT NULL DEFAULT '',
+    last_name          TEXT     NOT NULL DEFAULT '',
+    mobile             TEXT     NOT NULL DEFAULT '',
+    otp_code           TEXT     NOT NULL DEFAULT '',
+    otp_ref            TEXT     NOT NULL DEFAULT '',
+    otp_expires_at     DATETIME,
     created_at         DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -123,6 +129,12 @@ func migrate(db *sql.DB) error {
 	for _, stmt := range []string{
 		`ALTER TABLE users ADD COLUMN loyalty_count INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE users ADD COLUMN discount_available INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE users ADD COLUMN first_name TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE users ADD COLUMN last_name TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE users ADD COLUMN mobile TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE users ADD COLUMN otp_code TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE users ADD COLUMN otp_ref TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE users ADD COLUMN otp_expires_at DATETIME`,
 		`ALTER TABLE bookings ADD COLUMN discount_applied INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE trips ADD COLUMN banner_image TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE trip_bookings ADD COLUMN price_paid REAL NOT NULL DEFAULT 0`,
@@ -463,11 +475,11 @@ func dbDeleteBooking(db *sql.DB, id string) error {
 
 // ── Users ─────────────────────────────────────────────────────────────────────
 
-func dbCreateUser(db *sql.DB, email, passwordHash string, role Role) (*User, error) {
+func dbCreateUser(db *sql.DB, email, passwordHash, firstName, lastName, mobile string, role Role) (*User, error) {
 	id := genID()
 	_, err := db.Exec(
-		`INSERT INTO users (id, email, password_hash, role) VALUES (?, ?, ?, ?)`,
-		id, email, passwordHash, role,
+		`INSERT INTO users (id, email, password_hash, role, first_name, last_name, mobile) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		id, email, passwordHash, role, firstName, lastName, mobile,
 	)
 	if err != nil {
 		return nil, err
@@ -478,8 +490,8 @@ func dbCreateUser(db *sql.DB, email, passwordHash string, role Role) (*User, err
 func dbGetUserByEmail(db *sql.DB, email string) (*User, error) {
 	u := &User{}
 	err := db.QueryRow(
-		`SELECT id, email, password_hash, role, loyalty_count, discount_available, created_at FROM users WHERE email = ?`, email,
-	).Scan(&u.ID, &u.Email, &u.PasswordHash, &u.Role, &u.LoyaltyCount, &u.DiscountAvailable, &u.CreatedAt)
+		`SELECT id, email, password_hash, role, loyalty_count, discount_available, first_name, last_name, mobile, created_at FROM users WHERE email = ?`, email,
+	).Scan(&u.ID, &u.Email, &u.PasswordHash, &u.Role, &u.LoyaltyCount, &u.DiscountAvailable, &u.FirstName, &u.LastName, &u.Mobile, &u.CreatedAt)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
@@ -489,8 +501,8 @@ func dbGetUserByEmail(db *sql.DB, email string) (*User, error) {
 func dbGetUserByID(db *sql.DB, id string) (*User, error) {
 	u := &User{}
 	err := db.QueryRow(
-		`SELECT id, email, password_hash, role, loyalty_count, discount_available, created_at FROM users WHERE id = ?`, id,
-	).Scan(&u.ID, &u.Email, &u.PasswordHash, &u.Role, &u.LoyaltyCount, &u.DiscountAvailable, &u.CreatedAt)
+		`SELECT id, email, password_hash, role, loyalty_count, discount_available, first_name, last_name, mobile, created_at FROM users WHERE id = ?`, id,
+	).Scan(&u.ID, &u.Email, &u.PasswordHash, &u.Role, &u.LoyaltyCount, &u.DiscountAvailable, &u.FirstName, &u.LastName, &u.Mobile, &u.CreatedAt)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
@@ -498,7 +510,7 @@ func dbGetUserByID(db *sql.DB, id string) (*User, error) {
 }
 
 func dbListUsers(db *sql.DB) ([]*User, error) {
-	rows, err := db.Query(`SELECT id, email, password_hash, role, loyalty_count, discount_available, created_at FROM users ORDER BY created_at`)
+	rows, err := db.Query(`SELECT id, email, password_hash, role, loyalty_count, discount_available, first_name, last_name, mobile, created_at FROM users ORDER BY created_at`)
 	if err != nil {
 		return nil, err
 	}
@@ -506,7 +518,7 @@ func dbListUsers(db *sql.DB) ([]*User, error) {
 	var users []*User
 	for rows.Next() {
 		u := &User{}
-		if err := rows.Scan(&u.ID, &u.Email, &u.PasswordHash, &u.Role, &u.LoyaltyCount, &u.DiscountAvailable, &u.CreatedAt); err != nil {
+		if err := rows.Scan(&u.ID, &u.Email, &u.PasswordHash, &u.Role, &u.LoyaltyCount, &u.DiscountAvailable, &u.FirstName, &u.LastName, &u.Mobile, &u.CreatedAt); err != nil {
 			return nil, err
 		}
 		users = append(users, u)
@@ -520,7 +532,7 @@ func dbListUsers(db *sql.DB) ([]*User, error) {
 func dbSearchUsers(db *sql.DB, q string, limit int) ([]*User, error) {
 	pattern := "%" + q + "%"
 	rows, err := db.Query(
-		`SELECT id, email, password_hash, role, loyalty_count, discount_available, created_at
+		`SELECT id, email, password_hash, role, loyalty_count, discount_available, first_name, last_name, mobile, created_at
 		 FROM users WHERE email LIKE ? ORDER BY email LIMIT ?`,
 		pattern, limit,
 	)
@@ -531,7 +543,7 @@ func dbSearchUsers(db *sql.DB, q string, limit int) ([]*User, error) {
 	var users []*User
 	for rows.Next() {
 		u := &User{}
-		if err := rows.Scan(&u.ID, &u.Email, &u.PasswordHash, &u.Role, &u.LoyaltyCount, &u.DiscountAvailable, &u.CreatedAt); err != nil {
+		if err := rows.Scan(&u.ID, &u.Email, &u.PasswordHash, &u.Role, &u.LoyaltyCount, &u.DiscountAvailable, &u.FirstName, &u.LastName, &u.Mobile, &u.CreatedAt); err != nil {
 			return nil, err
 		}
 		users = append(users, u)
@@ -579,6 +591,31 @@ func dbIncrementLoyalty(db *sql.DB, userID string) (*User, error) {
 // dbUseDiscount marks the discount as used.
 func dbUseDiscount(db *sql.DB, userID string) error {
 	_, err := db.Exec(`UPDATE users SET discount_available = 0 WHERE id = ?`, userID)
+	return err
+}
+
+func dbSetOTP(db *sql.DB, userID, hashedOTP, otpRef string, expiresAt time.Time) error {
+	_, err := db.Exec(
+		`UPDATE users SET otp_code = ?, otp_ref = ?, otp_expires_at = ? WHERE id = ?`,
+		hashedOTP, otpRef, expiresAt, userID,
+	)
+	return err
+}
+
+func dbGetOTPData(db *sql.DB, userID string) (code, ref string, expiresAt *time.Time, err error) {
+	var rawExpiry sql.NullTime
+	err = db.QueryRow(
+		`SELECT otp_code, otp_ref, otp_expires_at FROM users WHERE id = ?`, userID,
+	).Scan(&code, &ref, &rawExpiry)
+	if rawExpiry.Valid {
+		t := rawExpiry.Time
+		expiresAt = &t
+	}
+	return
+}
+
+func dbClearOTP(db *sql.DB, userID string) error {
+	_, err := db.Exec(`UPDATE users SET otp_code = '', otp_ref = '', otp_expires_at = NULL WHERE id = ?`, userID)
 	return err
 }
 

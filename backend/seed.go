@@ -156,7 +156,7 @@ hash, err := hashPassword(adminPassword)
 if err != nil {
 return err
 }
-_, err = dbCreateUser(db, adminEmail, hash, RoleSuperAdmin)
+_, err = dbCreateUser(db, adminEmail, hash, "", "", "", RoleSuperAdmin)
 if err != nil {
 return err
 }

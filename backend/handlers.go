@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	mathrand "math/rand"
 	"net/http"
 	"os"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -490,6 +492,19 @@ func (h *handler) deleteBooking(w http.ResponseWriter, r *http.Request) {
 
 // ── Auth handlers ─────────────────────────────────────────────────────────────
 
+var thaiMobileRe = regexp.MustCompile(`^(\+66|0)(6|8|9)\d{8}$`)
+
+// genOTPRef returns a short 4-character uppercase alphanumeric reference code.
+func genOTPRef() string {
+	const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+	b := make([]byte, 4)
+	_, _ = rand.Read(b)
+	for i := range b {
+		b[i] = chars[int(b[i])%len(chars)]
+	}
+	return string(b)
+}
+
 // POST /api/auth/register
 func (h *handler) register(w http.ResponseWriter, r *http.Request) {
 var req registerRequest
@@ -497,8 +512,35 @@ if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 writeErr(w, 400, "invalid request")
 return
 }
+req.FirstName = strings.TrimSpace(req.FirstName)
+req.LastName = strings.TrimSpace(req.LastName)
+req.Mobile = strings.TrimSpace(req.Mobile)
+if req.FirstName == "" {
+writeErr(w, 400, "กรุณากรอกชื่อ")
+return
+}
+if len(req.FirstName) > 100 {
+writeErr(w, 400, "ชื่อยาวเกินไป")
+return
+}
+if req.LastName == "" {
+writeErr(w, 400, "กรุณากรอกนามสกุล")
+return
+}
+if len(req.LastName) > 100 {
+writeErr(w, 400, "นามสกุลยาวเกินไป")
+return
+}
 if req.Email == "" || req.Password == "" {
 writeErr(w, 400, "email and password are required")
+return
+}
+if req.Mobile == "" {
+writeErr(w, 400, "กรุณากรอกเบอร์โทรศัพท์")
+return
+}
+if !thaiMobileRe.MatchString(req.Mobile) {
+writeErr(w, 400, "เบอร์โทรศัพท์ไม่ถูกต้อง รองรับเบอร์ไทย 06x/08x/09x หรือ +66")
 return
 }
 if len(req.Password) < 8 {
@@ -515,7 +557,7 @@ if err != nil {
 writeErr(w, 500, "server error")
 return
 }
-user, err := dbCreateUser(h.db, req.Email, hash, RoleNormalUser)
+user, err := dbCreateUser(h.db, req.Email, hash, req.FirstName, req.LastName, req.Mobile, RoleNormalUser)
 if err != nil {
 log.Printf("register: %v", err)
 writeErr(w, 500, "database error")
@@ -551,6 +593,78 @@ log.Printf("SECURITY: failed login attempt for email=%q ip=%s", req.Email, strin
 writeErr(w, 401, "invalid email or password")
 return
 }
+
+// Generate 6-digit OTP
+otp := fmt.Sprintf("%06d", mathrand.Intn(1000000))
+otpRef := genOTPRef()
+hashedOTP, err := hashPassword(otp)
+if err != nil {
+writeErr(w, 500, "server error")
+return
+}
+if err := dbSetOTP(h.db, user.ID, hashedOTP, otpRef, time.Now().Add(10*time.Minute)); err != nil {
+log.Printf("login: dbSetOTP: %v", err)
+writeErr(w, 500, "database error")
+return
+}
+if err := sendOTPEmail(user.Email, otp, otpRef); err != nil {
+log.Printf("login: sendOTPEmail: %v", err)
+}
+
+pendingToken, err := generatePendingToken(user.ID)
+if err != nil {
+writeErr(w, 500, "could not generate token")
+return
+}
+writeJSON(w, 200, loginStepOneResponse{
+OTPRequired:  true,
+PendingToken: pendingToken,
+OTPRef:       otpRef,
+Message:      "OTP ถูกส่งไปยังอีเมลของคุณแล้ว",
+})
+}
+
+// POST /api/auth/login/verify-otp
+func (h *handler) verifyOTP(w http.ResponseWriter, r *http.Request) {
+var req verifyOTPRequest
+if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+writeErr(w, 400, "invalid request")
+return
+}
+if req.PendingToken == "" || req.OTP == "" {
+writeErr(w, 400, "pendingToken and otp are required")
+return
+}
+
+userID, err := parsePendingToken(req.PendingToken)
+if err != nil {
+writeErr(w, 401, "token ไม่ถูกต้องหรือหมดอายุ")
+return
+}
+
+user, err := dbGetUserByID(h.db, userID)
+if err != nil || user == nil {
+writeErr(w, 401, "ไม่พบผู้ใช้")
+return
+}
+
+storedHash, _, expiresAt, err := dbGetOTPData(h.db, userID)
+if err != nil || storedHash == "" {
+writeErr(w, 401, "OTP ไม่ถูกต้อง กรุณาเข้าสู่ระบบใหม่")
+return
+}
+if expiresAt == nil || time.Now().After(*expiresAt) {
+_ = dbClearOTP(h.db, userID)
+writeErr(w, 401, "OTP หมดอายุแล้ว กรุณาเข้าสู่ระบบใหม่")
+return
+}
+if !checkPassword(storedHash, req.OTP) {
+writeErr(w, 401, "OTP ไม่ถูกต้อง")
+return
+}
+
+_ = dbClearOTP(h.db, userID)
+
 token, err := generateToken(user.ID, user.Email, user.Role)
 if err != nil {
 writeErr(w, 500, "could not generate token")
@@ -644,7 +758,7 @@ if err != nil {
 writeErr(w, 500, "server error")
 return
 }
-user, err := dbCreateUser(h.db, req.Email, hash, req.Role)
+user, err := dbCreateUser(h.db, req.Email, hash, "", "", "", req.Role)
 if err != nil {
 log.Printf("adminCreateUser: %v", err)
 writeErr(w, 500, "database error")

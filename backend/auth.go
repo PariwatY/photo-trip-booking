@@ -88,6 +88,45 @@ func tokenFromRequest(r *http.Request) (*claims, error) {
 	return parseToken(cookie.Value)
 }
 
+// ── Pending (OTP) Token ───────────────────────────────────────────────────────
+
+const pendingTokenExpiry = 10 * time.Minute
+
+func generatePendingToken(userID string) (string, error) {
+	now := time.Now()
+	c := jwt.MapClaims{
+		"userId":  userID,
+		"pending": true,
+		"iat":     now.Unix(),
+		"exp":     now.Add(pendingTokenExpiry).Unix(),
+	}
+	return jwt.NewWithClaims(jwt.SigningMethodHS256, c).SignedString(jwtSecret)
+}
+
+func parsePendingToken(tokenStr string) (userID string, err error) {
+	tok, err := jwt.Parse(tokenStr, func(t *jwt.Token) (any, error) {
+		if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
+			return nil, errors.New("unexpected signing method")
+		}
+		return jwtSecret, nil
+	})
+	if err != nil || !tok.Valid {
+		return "", errors.New("invalid token")
+	}
+	mc, ok := tok.Claims.(jwt.MapClaims)
+	if !ok {
+		return "", errors.New("invalid claims")
+	}
+	if pending, _ := mc["pending"].(bool); !pending {
+		return "", errors.New("not a pending token")
+	}
+	userID, _ = mc["userId"].(string)
+	if userID == "" {
+		return "", errors.New("missing userId")
+	}
+	return userID, nil
+}
+
 // ── Middleware ────────────────────────────────────────────────────────────────
 
 func requireRole(roles ...Role) func(http.HandlerFunc) http.HandlerFunc {
