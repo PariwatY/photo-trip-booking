@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	_ "modernc.org/sqlite"
 )
@@ -69,6 +70,49 @@ CREATE TABLE IF NOT EXISTS users (
     loyalty_count      INTEGER  NOT NULL DEFAULT 0,
     discount_available INTEGER  NOT NULL DEFAULT 0,
     created_at         DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS trips (
+    id                     TEXT     PRIMARY KEY,
+    title                  TEXT     NOT NULL,
+    description            TEXT     NOT NULL DEFAULT '',
+    banner_image           TEXT     NOT NULL DEFAULT '',
+    start_date             TEXT     NOT NULL DEFAULT '',
+    end_date               TEXT     NOT NULL DEFAULT '',
+    location               TEXT     NOT NULL DEFAULT '',
+    price_per_photographer REAL     NOT NULL DEFAULT 0,
+    max_photographers      INTEGER  NOT NULL DEFAULT 10,
+    current_bookings       INTEGER  NOT NULL DEFAULT 0,
+    status                 TEXT     NOT NULL DEFAULT 'open',
+    model_ids              TEXT     NOT NULL DEFAULT '[]',
+    created_by             TEXT     NOT NULL DEFAULT '',
+    created_at             DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS trip_bookings (
+    id                TEXT     PRIMARY KEY,
+    trip_id        TEXT     NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+    user_id           TEXT     NOT NULL DEFAULT '',
+    contact_name      TEXT     NOT NULL DEFAULT '',
+    contact_email     TEXT     NOT NULL DEFAULT '',
+    contact_phone     TEXT     NOT NULL DEFAULT '',
+    num_photographers INTEGER  NOT NULL DEFAULT 1,
+    special_requests  TEXT     NOT NULL DEFAULT '',
+    status            TEXT     NOT NULL DEFAULT 'pending',
+    price_paid        REAL     NOT NULL DEFAULT 0,
+    created_at        DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS trip_price_overrides (
+    id            TEXT     PRIMARY KEY,
+    trip_id       TEXT     NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+    user_id       TEXT     NOT NULL,
+    user_email    TEXT     NOT NULL DEFAULT '',
+    special_price REAL     NOT NULL,
+    note          TEXT     NOT NULL DEFAULT '',
+    created_by    TEXT     NOT NULL DEFAULT '',
+    created_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(trip_id, user_id)
 );`
 
 func migrate(db *sql.DB) error {
@@ -80,6 +124,8 @@ func migrate(db *sql.DB) error {
 		`ALTER TABLE users ADD COLUMN loyalty_count INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE users ADD COLUMN discount_available INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE bookings ADD COLUMN discount_applied INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE trips ADD COLUMN banner_image TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE trip_bookings ADD COLUMN price_paid REAL NOT NULL DEFAULT 0`,
 	} {
 		db.Exec(stmt) // ignore error — column already exists
 	}
@@ -303,6 +349,77 @@ func dbCreateBooking(db *sql.DB, b *Booking) error {
 	return tx.Commit()
 }
 
+// ── Trip Price Overrides ──────────────────────────────────────────────────────
+
+type TripPriceOverride struct {
+	ID           string    `json:"id"`
+	TripID       string    `json:"tripId"`
+	UserID       string    `json:"userId"`
+	UserEmail    string    `json:"userEmail"`
+	SpecialPrice float64   `json:"specialPrice"`
+	Note         string    `json:"note"`
+	CreatedBy    string    `json:"createdBy"`
+	CreatedAt    time.Time `json:"createdAt"`
+}
+
+func dbGetPriceOverride(db *sql.DB, tripID, userID string) (*TripPriceOverride, error) {
+	row := db.QueryRow(
+		`SELECT id, trip_id, user_id, user_email, special_price, note, created_by, created_at
+		 FROM trip_price_overrides WHERE trip_id = ? AND user_id = ?`,
+		tripID, userID,
+	)
+	o := &TripPriceOverride{}
+	err := row.Scan(&o.ID, &o.TripID, &o.UserID, &o.UserEmail, &o.SpecialPrice, &o.Note, &o.CreatedBy, &o.CreatedAt)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	return o, err
+}
+
+func dbListPriceOverrides(db *sql.DB, tripID string) ([]*TripPriceOverride, error) {
+	rows, err := db.Query(
+		`SELECT id, trip_id, user_id, user_email, special_price, note, created_by, created_at
+		 FROM trip_price_overrides WHERE trip_id = ? ORDER BY created_at DESC`,
+		tripID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*TripPriceOverride
+	for rows.Next() {
+		o := &TripPriceOverride{}
+		if err := rows.Scan(&o.ID, &o.TripID, &o.UserID, &o.UserEmail, &o.SpecialPrice, &o.Note, &o.CreatedBy, &o.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, o)
+	}
+	if out == nil {
+		out = []*TripPriceOverride{}
+	}
+	return out, rows.Err()
+}
+
+func dbUpsertPriceOverride(db *sql.DB, o *TripPriceOverride) error {
+	_, err := db.Exec(
+		`INSERT INTO trip_price_overrides (id, trip_id, user_id, user_email, special_price, note, created_by)
+		 VALUES (?,?,?,?,?,?,?)
+		 ON CONFLICT(trip_id, user_id) DO UPDATE SET
+		   special_price = excluded.special_price,
+		   note = excluded.note,
+		   user_email = excluded.user_email`,
+		o.ID, o.TripID, o.UserID, o.UserEmail, o.SpecialPrice, o.Note, o.CreatedBy,
+	)
+	return err
+}
+
+func dbDeletePriceOverride(db *sql.DB, tripID, userID string) error {
+	_, err := db.Exec(
+		`DELETE FROM trip_price_overrides WHERE trip_id = ? AND user_id = ?`,
+		tripID, userID,
+	)
+	return err
+}
 func dbUpdateBooking(db *sql.DB, b *Booking) error {
 	_, err := db.Exec(`UPDATE bookings SET
         contact_name=?, contact_email=?, contact_phone=?,
@@ -400,6 +517,31 @@ func dbListUsers(db *sql.DB) ([]*User, error) {
 	return users, rows.Err()
 }
 
+func dbSearchUsers(db *sql.DB, q string, limit int) ([]*User, error) {
+	pattern := "%" + q + "%"
+	rows, err := db.Query(
+		`SELECT id, email, password_hash, role, loyalty_count, discount_available, created_at
+		 FROM users WHERE email LIKE ? ORDER BY email LIMIT ?`,
+		pattern, limit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var users []*User
+	for rows.Next() {
+		u := &User{}
+		if err := rows.Scan(&u.ID, &u.Email, &u.PasswordHash, &u.Role, &u.LoyaltyCount, &u.DiscountAvailable, &u.CreatedAt); err != nil {
+			return nil, err
+		}
+		users = append(users, u)
+	}
+	if users == nil {
+		users = []*User{}
+	}
+	return users, rows.Err()
+}
+
 func dbUpdateUserRole(db *sql.DB, id string, role Role) (*User, error) {
 	_, err := db.Exec(`UPDATE users SET role = ? WHERE id = ?`, role, id)
 	if err != nil {
@@ -438,4 +580,196 @@ func dbIncrementLoyalty(db *sql.DB, userID string) (*User, error) {
 func dbUseDiscount(db *sql.DB, userID string) error {
 	_, err := db.Exec(`UPDATE users SET discount_available = 0 WHERE id = ?`, userID)
 	return err
+}
+
+// ── Photo Sessions ────────────────────────────────────────────────────────────
+
+const tripCols = `id, title, description, banner_image, start_date, end_date, location,
+    price_per_photographer, max_photographers, current_bookings, status, model_ids, created_by, created_at`
+
+func scanSession(s scanner) (*Trip, error) {
+	ps := &Trip{}
+	var modelIDsJ string
+	err := s.Scan(
+		&ps.ID, &ps.Title, &ps.Description, &ps.BannerImage, &ps.StartDate, &ps.EndDate, &ps.Location,
+		&ps.PricePerPhotographer, &ps.MaxPhotographers, &ps.CurrentBookings,
+		&ps.Status, &modelIDsJ, &ps.CreatedBy, &ps.CreatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	ps.ModelIDs = parseStrings(modelIDsJ)
+	return ps, nil
+}
+
+func dbListTrips(db *sql.DB) ([]*Trip, error) {
+	rows, err := db.Query(`SELECT ` + tripCols + ` FROM trips ORDER BY start_date DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*Trip
+	for rows.Next() {
+		ps, err := scanSession(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, ps)
+	}
+	if out == nil {
+		out = []*Trip{}
+	}
+	return out, rows.Err()
+}
+
+func dbGetTrip(db *sql.DB, id string) (*Trip, error) {
+	row := db.QueryRow(`SELECT `+tripCols+` FROM trips WHERE id = ?`, id)
+	ps, err := scanSession(row)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	return ps, err
+}
+
+func dbCreateSession(db *sql.DB, ps *Trip) error {
+	_, err := db.Exec(
+		`INSERT INTO trips (id, title, description, banner_image, start_date, end_date, location,
+		 price_per_photographer, max_photographers, status, model_ids, created_by)
+		 VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+		ps.ID, ps.Title, ps.Description, ps.BannerImage, ps.StartDate, ps.EndDate, ps.Location,
+		ps.PricePerPhotographer, ps.MaxPhotographers, ps.Status,
+		marshal(ps.ModelIDs), ps.CreatedBy,
+	)
+	return err
+}
+
+func dbUpdateTrip(db *sql.DB, ps *Trip) error {
+	_, err := db.Exec(
+		`UPDATE trips SET title=?, description=?, banner_image=?, start_date=?, end_date=?, location=?,
+		 price_per_photographer=?, max_photographers=?, status=?, model_ids=?
+		 WHERE id=?`,
+		ps.Title, ps.Description, ps.BannerImage, ps.StartDate, ps.EndDate, ps.Location,
+		ps.PricePerPhotographer, ps.MaxPhotographers, ps.Status,
+		marshal(ps.ModelIDs), ps.ID,
+	)
+	return err
+}
+
+func dbDeleteTrip(db *sql.DB, id string) error {
+	_, err := db.Exec(`DELETE FROM trips WHERE id = ?`, id)
+	return err
+}
+
+// ── Session Bookings ──────────────────────────────────────────────────────────
+
+const tripBookingCols = `id, trip_id, user_id, contact_name, contact_email, contact_phone,
+    num_photographers, special_requests, status, price_paid, created_at`
+
+func scanTripBooking(s scanner) (*TripBooking, error) {
+	sb := &TripBooking{}
+	err := s.Scan(
+		&sb.ID, &sb.TripID, &sb.UserID, &sb.ContactName, &sb.ContactEmail, &sb.ContactPhone,
+		&sb.NumPhotographers, &sb.SpecialRequests, &sb.Status, &sb.PricePaid, &sb.CreatedAt,
+	)
+	return sb, err
+}
+
+func dbListTripBookings(db *sql.DB, sessionID string) ([]*TripBooking, error) {
+	q := `SELECT ` + tripBookingCols + ` FROM trip_bookings`
+	var args []any
+	if sessionID != "" {
+		q += ` WHERE trip_id = ?`
+		args = append(args, sessionID)
+	}
+	q += ` ORDER BY created_at DESC`
+	rows, err := db.Query(q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*TripBooking
+	for rows.Next() {
+		sb, err := scanTripBooking(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, sb)
+	}
+	if out == nil {
+		out = []*TripBooking{}
+	}
+	return out, rows.Err()
+}
+
+func dbListMyTripBookings(db *sql.DB, userID string) ([]*TripBooking, error) {
+	rows, err := db.Query(
+		`SELECT `+tripBookingCols+` FROM trip_bookings WHERE user_id = ? ORDER BY created_at DESC`,
+		userID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*TripBooking
+	for rows.Next() {
+		sb, err := scanTripBooking(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, sb)
+	}
+	if out == nil {
+		out = []*TripBooking{}
+	}
+	return out, rows.Err()
+}
+
+func dbUpdateTripBookingStatus(db *sql.DB, bookingID, status string) error {
+	res, err := db.Exec(`UPDATE trip_bookings SET status = ? WHERE id = ?`, status, bookingID)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return fmt.Errorf("booking not found")
+	}
+	return nil
+}
+
+func dbCreateTripBooking(db *sql.DB, sb *TripBooking) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback() //nolint:errcheck
+
+	var maxP, currentB int
+	err = tx.QueryRow(
+		`SELECT max_photographers, current_bookings FROM trips WHERE id = ?`, sb.TripID,
+	).Scan(&maxP, &currentB)
+	if err != nil {
+		return err
+	}
+	if currentB+sb.NumPhotographers > maxP {
+		return fmt.Errorf("not enough slots available")
+	}
+
+	_, err = tx.Exec(
+		`INSERT INTO trip_bookings (id, trip_id, user_id, contact_name, contact_email, contact_phone,
+		 num_photographers, special_requests, status, price_paid) VALUES (?,?,?,?,?,?,?,?,?,?)`,
+		sb.ID, sb.TripID, sb.UserID, sb.ContactName, sb.ContactEmail, sb.ContactPhone,
+		sb.NumPhotographers, sb.SpecialRequests, sb.Status, sb.PricePaid,
+	)
+	if err != nil {
+		return err
+	}
+
+	_, err = tx.Exec(
+		`UPDATE trips SET current_bookings = current_bookings + ? WHERE id = ?`,
+		sb.NumPhotographers, sb.TripID,
+	)
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
 }

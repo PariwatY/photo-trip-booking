@@ -1,0 +1,27 @@
+# PROD — photo-trip-booking-prod (deploy from main branch, requires approval)
+app            = "photo-trip-booking-prod"
+primary_region = "sin"
+
+[build]
+
+[env]
+  APP_ENV = "production"
+  DB_PATH = "/data/girltrip.db"
+  PORT    = "8080"
+
+[http_service]
+  internal_port        = 8080
+  force_https          = true
+  auto_stop_machines   = "stop"
+  auto_start_machines  = true
+  min_machines_running = 1     # keep 1 machine always on for production
+
+[[vm]]
+  memory   = "512mb"           # slightly more memory for production
+  cpu_kind = "shared"
+  cpus     = 1
+
+[[mounts]]
+  source       = "girltrip_data"
+  destination  = "/data"
+  initial_size = "3gb"

@@ -2,7 +2,9 @@ package main
 
 import (
 	"database/sql"
+	"fmt"
 	"log"
+	"os"
 )
 
 func seedIfEmpty(db *sql.DB) error {
@@ -130,15 +132,34 @@ return err
 if count > 0 {
 return nil
 }
+
+// Require explicit env vars so no predictable credentials ever land in production.
+adminEmail := os.Getenv("SEED_ADMIN_EMAIL")
+adminPassword := os.Getenv("SEED_ADMIN_PASSWORD")
+if adminEmail == "" || adminPassword == "" {
+	if os.Getenv("APP_ENV") == "production" {
+		return fmt.Errorf("SEED_ADMIN_EMAIL and SEED_ADMIN_PASSWORD must be set to seed the first SUPER_ADMIN in production")
+	}
+	log.Println("WARNING: SEED_ADMIN_EMAIL / SEED_ADMIN_PASSWORD not set — using insecure defaults (development only)")
+	adminEmail = "admin@girltrip.com"
+	adminPassword = "admin1234"
+}
+if len(adminPassword) < 12 {
+	if os.Getenv("APP_ENV") == "production" {
+		return fmt.Errorf("SEED_ADMIN_PASSWORD must be at least 12 characters in production")
+	}
+	log.Println("WARNING: SEED_ADMIN_PASSWORD is shorter than 12 characters (development only)")
+}
+
 log.Println("Seeding default SUPER_ADMIN user…")
-hash, err := hashPassword("admin1234")
+hash, err := hashPassword(adminPassword)
 if err != nil {
 return err
 }
-_, err = dbCreateUser(db, "admin@girltrip.com", hash, RoleSuperAdmin)
+_, err = dbCreateUser(db, adminEmail, hash, RoleSuperAdmin)
 if err != nil {
 return err
 }
-log.Println("Default SUPER_ADMIN created: admin@girltrip.com / admin1234")
+log.Printf("Default SUPER_ADMIN created: %s", adminEmail)
 return nil
 }

@@ -1,5 +1,4 @@
-import { getSession } from "@/lib/session";
-import { cookies } from "next/headers";
+import { getSession, getApiToken } from "@/lib/session";
 import { redirect } from "next/navigation";
 import UsersTable from "./UsersTable";
 
@@ -7,26 +6,34 @@ const API_URL = process.env.API_URL ?? "http://localhost:8080";
 
 export const dynamic = "force-dynamic";
 
+interface User { id: string; email: string; role: "SUPER_ADMIN" | "ADMIN" | "NORMAL_USER"; createdAt: string; }
+
 export default async function UsersPage() {
   const session = await getSession();
-  if (session?.role !== "SUPER_ADMIN") redirect("/unauthorized");
+  if (session?.role !== "SUPER_ADMIN" && session?.role !== "ADMIN") redirect("/unauthorized");
 
-  const jar = await cookies();
-  const token = jar.get("session")?.value ?? "";
+  const token = await getApiToken();
 
-  const res = await fetch(`${API_URL}/api/users`, {
-    headers: { Authorization: `Bearer ${token}` },
-    cache: "no-store",
-  });
-  const users = res.ok ? await res.json() : [];
+  let users: User[] = [];
+  try {
+    const res = await fetch(`${API_URL}/api/users`, {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: "no-store",
+    });
+    if (res.ok) users = await res.json();
+  } catch {
+    // backend unavailable — show empty list
+  }
+
+  const isSuperAdmin = session.role === "SUPER_ADMIN";
 
   return (
     <div className="mx-auto w-full max-w-[1100px] px-4 py-8 md:px-6 md:py-10">
       <div className="mb-8">
-        <p className="mb-2 text-sm font-semibold text-[#e84393]">Super Admin</p>
+        <p className="mb-2 text-sm font-semibold text-[#e84393]">{isSuperAdmin ? "Super Admin" : "Admin"}</p>
         <h1 className="text-3xl font-bold tracking-[-0.44px] text-[#222222]">จัดการผู้ใช้</h1>
         <p className="mt-2 text-sm text-[#6a6a6a]">
-          เปลี่ยน Role และลบบัญชีผู้ใช้ · ทั้งหมด {users.length} บัญชี
+          {isSuperAdmin ? "เปลี่ยน Role และลบบัญชีผู้ใช้ · " : ""}ทั้งหมด {users.length} บัญชี
         </p>
       </div>
 
@@ -43,7 +50,7 @@ export default async function UsersPage() {
         ))}
       </div>
 
-      <UsersTable users={users} currentUserId={session.userId} />
+      <UsersTable users={users} currentUserId={session.userId} currentUserRole={session.role} />
     </div>
   );
 }

@@ -16,8 +16,19 @@ const API_TOKEN_COOKIE = "apiToken"; // raw Go-signed JWT, forwarded to Go API
 /** 30 minutes absolute max session */
 const SESSION_MAX_AGE = 30 * 60; // seconds
 
+const rawSecret = process.env.SESSION_SECRET ?? "";
+
+if (!rawSecret) {
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("SESSION_SECRET environment variable must be set in production");
+  }
+  console.warn(
+    "WARNING: SESSION_SECRET is not set — using insecure default (development only)"
+  );
+}
+
 const secret = new TextEncoder().encode(
-  process.env.SESSION_SECRET ?? "dev-secret-change-in-production"
+  rawSecret || "dev-secret-change-in-production"
 );
 
 const cookieOpts = (maxAge: number) => ({

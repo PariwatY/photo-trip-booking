@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"log"
 	"net/http"
 	"os"
 	"strings"
@@ -14,6 +15,10 @@ import (
 var jwtSecret = func() []byte {
 	s := os.Getenv("SESSION_SECRET")
 	if s == "" {
+		if os.Getenv("APP_ENV") == "production" {
+			log.Fatal("SESSION_SECRET must be set in production")
+		}
+		log.Println("WARNING: SESSION_SECRET is not set — using insecure default (development only)")
 		s = "dev-secret-change-in-production"
 	}
 	return []byte(s)
@@ -45,7 +50,7 @@ func generateToken(userID, email string, role Role) (string, error) {
 		Email:  email,
 		Role:   role,
 		RegisteredClaims: jwt.RegisteredClaims{
-			ExpiresAt: jwt.NewNumericDate(time.Now().Add(24 * time.Hour * 7)),
+			ExpiresAt: jwt.NewNumericDate(time.Now().Add(24 * time.Hour)),
 			IssuedAt:  jwt.NewNumericDate(time.Now()),
 		},
 	}

@@ -5,8 +5,10 @@ const nextConfig: NextConfig = {
     remotePatterns: [
       {
         protocol: "https",
-        hostname: "**", // allow any HTTPS host (admin-uploaded model images)
+        hostname: "images.unsplash.com",
       },
+      // Add more trusted hostnames here as needed (e.g. your CDN).
+      // Avoid "**" wildcards — they allow SSRF via Next.js image optimisation.
     ],
   },
 };

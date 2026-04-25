@@ -2,9 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { jwtVerify } from "jose";
 import type { Role } from "@/lib/session";
 
-const secret = new TextEncoder().encode(
-  process.env.SESSION_SECRET ?? "dev-secret-change-in-production"
-);
+const rawSecret = process.env.SESSION_SECRET ?? "";
+if (!rawSecret && process.env.NODE_ENV === "production") {
+  throw new Error("SESSION_SECRET must be set in production");
+}
+const secret = new TextEncoder().encode(rawSecret || "dev-secret-change-in-production");
 
 /** 15 minutes idle = kick out */
 const IDLE_TIMEOUT_MS = 15 * 60 * 1000;

@@ -7,6 +7,10 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
+	"strings"
+	"sync"
+	"time"
 )
 
 type handler struct{ db *sql.DB }
@@ -33,17 +37,110 @@ func genID() string {
 	return fmt.Sprintf("%x", b)
 }
 
+// isValidHTTPSURL returns true only for http/https URLs (blocks javascript:, data:, etc.)
+func isValidHTTPSURL(raw string) bool {
+	if raw == "" {
+		return true // empty is allowed (field is optional)
+	}
+	lower := strings.ToLower(strings.TrimSpace(raw))
+	return strings.HasPrefix(lower, "https://") || strings.HasPrefix(lower, "http://")
+}
+
 func withCORS(next http.Handler) http.Handler {
+	// Allow only the configured frontend origin; fall back to localhost for dev.
+	allowedOrigin := os.Getenv("FRONTEND_ORIGIN")
+	if allowedOrigin == "" {
+		allowedOrigin = "http://localhost:3000"
+	}
+
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Access-Control-Allow-Origin", "*")
+		origin := r.Header.Get("Origin")
+		if origin == allowedOrigin {
+			w.Header().Set("Access-Control-Allow-Origin", origin)
+			w.Header().Set("Vary", "Origin")
+		}
 		w.Header().Set("Access-Control-Allow-Methods", "GET,POST,PUT,DELETE,OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type,Authorization")
+		w.Header().Set("Access-Control-Allow-Credentials", "true")
+
+		// Security headers
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
+		w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// ── Rate Limiter ──────────────────────────────────────────────────────────────
+
+type rateLimiter struct {
+	mu      sync.Mutex
+	entries map[string]*rateEntry
+	max     int
+	window  time.Duration
+}
+
+type rateEntry struct {
+	count     int
+	windowEnd time.Time
+}
+
+func newRateLimiter(max int, window time.Duration) *rateLimiter {
+	rl := &rateLimiter{entries: make(map[string]*rateEntry), max: max, window: window}
+	go rl.cleanup()
+	return rl
+}
+
+func (rl *rateLimiter) Allow(key string) bool {
+	rl.mu.Lock()
+	defer rl.mu.Unlock()
+	now := time.Now()
+	e, ok := rl.entries[key]
+	if !ok || now.After(e.windowEnd) {
+		rl.entries[key] = &rateEntry{count: 1, windowEnd: now.Add(rl.window)}
+		return true
+	}
+	if e.count >= rl.max {
+		return false
+	}
+	e.count++
+	return true
+}
+
+func (rl *rateLimiter) cleanup() {
+	for range time.Tick(5 * time.Minute) {
+		rl.mu.Lock()
+		now := time.Now()
+		for k, e := range rl.entries {
+			if now.After(e.windowEnd) {
+				delete(rl.entries, k)
+			}
+		}
+		rl.mu.Unlock()
+	}
+}
+
+// Global auth rate limiter: 10 attempts per IP per minute.
+var authLimiter = newRateLimiter(10, time.Minute)
+
+func withAuthRateLimit(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ip := r.RemoteAddr
+		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+			ip = strings.SplitN(xff, ",", 2)[0]
+		}
+		if !authLimiter.Allow(strings.TrimSpace(ip)) {
+			writeErr(w, http.StatusTooManyRequests, "too many requests — try again later")
+			return
+		}
+		next(w, r)
+	}
 }
 
 // ── Models ────────────────────────────────────────────────────────────────────
@@ -85,6 +182,22 @@ func (h *handler) createModel(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "name is required")
 		return
 	}
+	if !isValidHTTPSURL(m.Avatar) {
+		writeErr(w, 400, "avatar must be a valid http/https URL")
+		return
+	}
+	for _, u := range m.Lookbook {
+		if !isValidHTTPSURL(u) {
+			writeErr(w, 400, "lookbook items must be valid http/https URLs")
+			return
+		}
+	}
+	for _, p := range m.Portfolio {
+		if !isValidHTTPSURL(p.URL) {
+			writeErr(w, 400, "portfolio URLs must be valid http/https URLs")
+			return
+		}
+	}
 	if m.ID == "" {
 		m.ID = genID()
 	}
@@ -125,6 +238,22 @@ func (h *handler) updateModel(w http.ResponseWriter, r *http.Request) {
 	if err := json.NewDecoder(r.Body).Decode(&m); err != nil {
 		writeErr(w, 400, "invalid JSON")
 		return
+	}
+	if !isValidHTTPSURL(m.Avatar) {
+		writeErr(w, 400, "avatar must be a valid http/https URL")
+		return
+	}
+	for _, u := range m.Lookbook {
+		if !isValidHTTPSURL(u) {
+			writeErr(w, 400, "lookbook items must be valid http/https URLs")
+			return
+		}
+	}
+	for _, p := range m.Portfolio {
+		if !isValidHTTPSURL(p.URL) {
+			writeErr(w, 400, "portfolio URLs must be valid http/https URLs")
+			return
+		}
 	}
 	m.ID = id
 	m.CurrentBookings = existing.CurrentBookings
@@ -340,8 +469,8 @@ if req.Email == "" || req.Password == "" {
 writeErr(w, 400, "email and password are required")
 return
 }
-if len(req.Password) < 6 {
-writeErr(w, 400, "password must be at least 6 characters")
+if len(req.Password) < 8 {
+writeErr(w, 400, "password must be at least 8 characters")
 return
 }
 existing, _ := dbGetUserByEmail(h.db, req.Email)
@@ -382,6 +511,11 @@ writeErr(w, 500, "database error")
 return
 }
 if user == nil || !checkPassword(user.PasswordHash, req.Password) {
+ip := r.RemoteAddr
+if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+ip = strings.SplitN(xff, ",", 2)[0]
+}
+log.Printf("SECURITY: failed login attempt for email=%q ip=%s", req.Email, strings.TrimSpace(ip))
 writeErr(w, 401, "invalid email or password")
 return
 }
@@ -419,6 +553,72 @@ writeErr(w, 500, "database error")
 return
 }
 writeJSON(w, 200, users)
+}
+
+// GET /api/users/search?q=xxx
+func (h *handler) searchUsers(w http.ResponseWriter, r *http.Request) {
+q := r.URL.Query().Get("q")
+if len(q) < 3 {
+writeJSON(w, 200, []*User{})
+return
+}
+users, err := dbSearchUsers(h.db, q, 10)
+if err != nil {
+log.Printf("searchUsers: %v", err)
+writeErr(w, 500, "database error")
+return
+}
+writeJSON(w, 200, users)
+}
+
+// POST /api/users  (ADMIN: can only create NORMAL_USER; SUPER_ADMIN: any role)
+func (h *handler) adminCreateUser(w http.ResponseWriter, r *http.Request) {
+requester, err := tokenFromRequest(r)
+if err != nil {
+writeErr(w, http.StatusUnauthorized, "unauthorized")
+return
+}
+var req adminCreateUserRequest
+if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+writeErr(w, 400, "invalid request")
+return
+}
+if req.Email == "" || req.Password == "" {
+writeErr(w, 400, "email and password are required")
+return
+}
+if len(req.Password) < 8 {
+writeErr(w, 400, "password must be at least 8 characters")
+return
+}
+if req.Role == "" {
+req.Role = RoleNormalUser
+}
+if requester.Role == RoleAdmin && req.Role != RoleNormalUser {
+writeErr(w, 403, "admin can only create NORMAL_USER accounts")
+return
+}
+if req.Role != RoleSuperAdmin && req.Role != RoleAdmin && req.Role != RoleNormalUser {
+writeErr(w, 400, "invalid role")
+return
+}
+existing, _ := dbGetUserByEmail(h.db, req.Email)
+if existing != nil {
+writeErr(w, 409, "email already in use")
+return
+}
+hash, err := hashPassword(req.Password)
+if err != nil {
+writeErr(w, 500, "server error")
+return
+}
+user, err := dbCreateUser(h.db, req.Email, hash, req.Role)
+if err != nil {
+log.Printf("adminCreateUser: %v", err)
+writeErr(w, 500, "database error")
+return
+}
+writeJSON(w, 201, user)
 }
 
 // PUT /api/users/{id}/role
@@ -482,4 +682,372 @@ DiscountAvailable: user.DiscountAvailable,
 NextMilestone:     10 - progress,
 Progress:          progress,
 })
+}
+
+// ── Photo Sessions ────────────────────────────────────────────────────────────
+
+// GET /api/trips
+func (h *handler) listTrips(w http.ResponseWriter, r *http.Request) {
+sessions, err := dbListTrips(h.db)
+if err != nil {
+log.Printf("listTrips: %v", err)
+writeErr(w, 500, "database error")
+return
+}
+writeJSON(w, 200, sessions)
+}
+
+// GET /api/trips/{id}
+func (h *handler) getTrip(w http.ResponseWriter, r *http.Request) {
+id := r.PathValue("id")
+ps, err := dbGetTrip(h.db, id)
+if err != nil {
+log.Printf("getTrip: %v", err)
+writeErr(w, 500, "database error")
+return
+}
+if ps == nil {
+writeErr(w, 404, "session not found")
+return
+}
+// Hydrate models
+if len(ps.ModelIDs) > 0 {
+for _, mid := range ps.ModelIDs {
+m, err := dbGetModel(h.db, mid)
+if err == nil && m != nil {
+ps.Models = append(ps.Models, m)
+}
+}
+}
+writeJSON(w, 200, ps)
+}
+
+// POST /api/trips
+func (h *handler) createTrip(w http.ResponseWriter, r *http.Request) {
+c, err := tokenFromRequest(r)
+if err != nil {
+writeErr(w, http.StatusUnauthorized, "unauthorized")
+return
+}
+var req createTripRequest
+if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+writeErr(w, 400, "invalid request")
+return
+}
+if req.Title == "" || req.StartDate == "" || req.EndDate == "" {
+writeErr(w, 400, "title, startDate and endDate are required")
+return
+}
+if !isValidHTTPSURL(req.BannerImage) {
+writeErr(w, 400, "bannerImage must be a valid http/https URL")
+return
+}
+if req.MaxPhotographers <= 0 {
+req.MaxPhotographers = 10
+}
+if req.ModelIDs == nil {
+req.ModelIDs = []string{}
+}
+ps := &Trip{
+ID:                   genID(),
+Title:                req.Title,
+Description:          req.Description,
+BannerImage:          req.BannerImage,
+StartDate:            req.StartDate,
+EndDate:              req.EndDate,
+Location:             req.Location,
+PricePerPhotographer: req.PricePerPhotographer,
+MaxPhotographers:     req.MaxPhotographers,
+Status:               "open",
+ModelIDs:             req.ModelIDs,
+CreatedBy:            c.UserID,
+}
+if err := dbCreateSession(h.db, ps); err != nil {
+log.Printf("createTrip: %v", err)
+writeErr(w, 500, "database error")
+return
+}
+writeJSON(w, 201, ps)
+}
+
+// PUT /api/trips/{id}
+func (h *handler) updateTrip(w http.ResponseWriter, r *http.Request) {
+id := r.PathValue("id")
+ps, err := dbGetTrip(h.db, id)
+if err != nil {
+writeErr(w, 500, "database error")
+return
+}
+if ps == nil {
+writeErr(w, 404, "session not found")
+return
+}
+var req createTripRequest
+if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+writeErr(w, 400, "invalid request")
+return
+}
+if req.Title != "" {
+ps.Title = req.Title
+}
+if req.Description != "" {
+ps.Description = req.Description
+}
+ps.BannerImage = req.BannerImage
+if req.StartDate != "" {
+ps.StartDate = req.StartDate
+}
+if req.EndDate != "" {
+ps.EndDate = req.EndDate
+}
+if req.Location != "" {
+ps.Location = req.Location
+}
+if req.PricePerPhotographer >= 0 {
+ps.PricePerPhotographer = req.PricePerPhotographer
+}
+if req.MaxPhotographers > 0 {
+ps.MaxPhotographers = req.MaxPhotographers
+}
+if req.ModelIDs != nil {
+ps.ModelIDs = req.ModelIDs
+}
+if err := dbUpdateTrip(h.db, ps); err != nil {
+log.Printf("updateTrip: %v", err)
+writeErr(w, 500, "database error")
+return
+}
+writeJSON(w, 200, ps)
+}
+
+// DELETE /api/trips/{id}
+func (h *handler) deleteTrip(w http.ResponseWriter, r *http.Request) {
+id := r.PathValue("id")
+if err := dbDeleteTrip(h.db, id); err != nil {
+log.Printf("deleteTrip: %v", err)
+writeErr(w, 500, "database error")
+return
+}
+w.WriteHeader(http.StatusNoContent)
+}
+
+// POST /api/trips/{id}/book
+func (h *handler) bookTrip(w http.ResponseWriter, r *http.Request) {
+c, err := tokenFromRequest(r)
+if err != nil {
+writeErr(w, http.StatusUnauthorized, "unauthorized")
+return
+}
+sessionID := r.PathValue("id")
+ps, err := dbGetTrip(h.db, sessionID)
+if err != nil || ps == nil {
+writeErr(w, 404, "session not found")
+return
+}
+if ps.Status != "open" {
+writeErr(w, 400, "session is not open for booking")
+return
+}
+var req bookTripRequest
+if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+writeErr(w, 400, "invalid request")
+return
+}
+if req.ContactName == "" || req.ContactEmail == "" {
+writeErr(w, 400, "contactName and contactEmail are required")
+return
+}
+if req.NumPhotographers <= 0 {
+req.NumPhotographers = 1
+}
+// Apply special price if one exists for this user
+effectivePrice := ps.PricePerPhotographer
+if ov, _ := dbGetPriceOverride(h.db, sessionID, c.UserID); ov != nil {
+effectivePrice = ov.SpecialPrice
+}
+sb := &TripBooking{
+ID:               genID(),
+TripID:        sessionID,
+UserID:           c.UserID,
+ContactName:      req.ContactName,
+ContactEmail:     req.ContactEmail,
+ContactPhone:     req.ContactPhone,
+NumPhotographers: req.NumPhotographers,
+SpecialRequests:  req.SpecialRequests,
+Status:           "pending",
+PricePaid:        effectivePrice,
+}
+if err := dbCreateTripBooking(h.db, sb); err != nil {
+if err.Error() == "not enough slots available" {
+writeErr(w, 400, "not enough slots available")
+return
+}
+log.Printf("bookTrip: %v", err)
+writeErr(w, 500, "database error")
+return
+}
+writeJSON(w, 201, sb)
+}
+
+// GET /api/trips/{id}/bookings
+func (h *handler) listTripBookings(w http.ResponseWriter, r *http.Request) {
+sessionID := r.PathValue("id")
+bookings, err := dbListTripBookings(h.db, sessionID)
+if err != nil {
+log.Printf("listTripBookings: %v", err)
+writeErr(w, 500, "database error")
+return
+}
+writeJSON(w, 200, bookings)
+}
+
+// PUT /api/trips/{id}/bookings/{bookingId}
+func (h *handler) updateTripBookingStatus(w http.ResponseWriter, r *http.Request) {
+bookingID := r.PathValue("bookingId")
+var body struct {
+Status string `json:"status"`
+}
+if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+writeErr(w, 400, "invalid request body")
+return
+}
+allowed := map[string]bool{"pending": true, "confirmed": true, "cancelled": true}
+if !allowed[body.Status] {
+writeErr(w, 400, "invalid status; must be pending, confirmed, or cancelled")
+return
+}
+if err := dbUpdateTripBookingStatus(h.db, bookingID, body.Status); err != nil {
+writeErr(w, 404, "booking not found")
+return
+}
+writeJSON(w, 200, map[string]string{"status": body.Status})
+}
+
+// GET /api/trips/bookings/mine
+func (h *handler) listMyTripBookings(w http.ResponseWriter, r *http.Request) {
+c, err := tokenFromRequest(r)
+if err != nil {
+writeErr(w, http.StatusUnauthorized, "unauthorized")
+return
+}
+bookings, err := dbListMyTripBookings(h.db, c.UserID)
+if err != nil {
+log.Printf("listMyTripBookings: %v", err)
+writeErr(w, 500, "database error")
+return
+}
+
+// Enrich each booking with trip info
+type enriched struct {
+*TripBooking
+Trip *Trip `json:"trip,omitempty"`
+}
+out := make([]enriched, 0, len(bookings))
+for _, b := range bookings {
+e := enriched{TripBooking: b}
+if t, err := dbGetTrip(h.db, b.TripID); err == nil && t != nil {
+e.Trip = t
+}
+out = append(out, e)
+}
+writeJSON(w, 200, out)
+}
+
+// GET /api/trips/{id}/my-price
+func (h *handler) getMyTripPrice(w http.ResponseWriter, r *http.Request) {
+c, err := tokenFromRequest(r)
+if err != nil {
+writeErr(w, http.StatusUnauthorized, "unauthorized")
+return
+}
+tripID := r.PathValue("id")
+ps, err := dbGetTrip(h.db, tripID)
+if err != nil || ps == nil {
+writeErr(w, 404, "trip not found")
+return
+}
+type priceResp struct {
+RegularPrice    float64 `json:"regularPrice"`
+EffectivePrice  float64 `json:"effectivePrice"`
+HasSpecialPrice bool    `json:"hasSpecialPrice"`
+Note            string  `json:"note"`
+}
+resp := priceResp{
+RegularPrice:   ps.PricePerPhotographer,
+EffectivePrice: ps.PricePerPhotographer,
+}
+if ov, _ := dbGetPriceOverride(h.db, tripID, c.UserID); ov != nil {
+resp.EffectivePrice   = ov.SpecialPrice
+resp.HasSpecialPrice  = true
+resp.Note             = ov.Note
+}
+writeJSON(w, 200, resp)
+}
+
+// GET /api/trips/{id}/price-overrides
+func (h *handler) listPriceOverrides(w http.ResponseWriter, r *http.Request) {
+tripID := r.PathValue("id")
+overrides, err := dbListPriceOverrides(h.db, tripID)
+if err != nil {
+log.Printf("listPriceOverrides: %v", err)
+writeErr(w, 500, "database error")
+return
+}
+writeJSON(w, 200, overrides)
+}
+
+// POST /api/trips/{id}/price-overrides
+func (h *handler) upsertPriceOverride(w http.ResponseWriter, r *http.Request) {
+c, err := tokenFromRequest(r)
+if err != nil {
+writeErr(w, http.StatusUnauthorized, "unauthorized")
+return
+}
+tripID := r.PathValue("id")
+var req priceOverrideRequest
+if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+writeErr(w, 400, "invalid request")
+return
+}
+if req.UserEmail == "" || req.SpecialPrice < 0 {
+writeErr(w, 400, "userEmail and specialPrice are required")
+return
+}
+var userID string
+err = h.db.QueryRow(`SELECT id FROM users WHERE email = ?`, req.UserEmail).Scan(&userID)
+if err == sql.ErrNoRows {
+writeErr(w, 404, "user not found — ตรวจสอบ email ให้ถูกต้อง")
+return
+}
+if err != nil {
+writeErr(w, 500, "database error")
+return
+}
+o := &TripPriceOverride{
+ID:           genID(),
+TripID:       tripID,
+UserID:       userID,
+UserEmail:    req.UserEmail,
+SpecialPrice: req.SpecialPrice,
+Note:         req.Note,
+CreatedBy:    c.UserID,
+}
+if err := dbUpsertPriceOverride(h.db, o); err != nil {
+log.Printf("upsertPriceOverride: %v", err)
+writeErr(w, 500, "database error")
+return
+}
+writeJSON(w, 200, o)
+}
+
+// DELETE /api/trips/{id}/price-overrides/{userId}
+func (h *handler) deletePriceOverride(w http.ResponseWriter, r *http.Request) {
+tripID := r.PathValue("id")
+userID := r.PathValue("userId")
+if err := dbDeletePriceOverride(h.db, tripID, userID); err != nil {
+log.Printf("deletePriceOverride: %v", err)
+writeErr(w, 500, "database error")
+return
+}
+w.WriteHeader(http.StatusNoContent)
 }

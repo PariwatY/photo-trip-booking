@@ -26,16 +26,21 @@ export default async function Navbar() {
 
         <nav className="hidden items-center gap-6 md:flex">
           <Link href="/" className="text-sm font-medium text-[#222222] hover:text-[#c2185b]">
-            Our Models
+            Trips
           </Link>
-          {session && (
-            <Link href="/book" className="text-sm font-medium text-[#222222] hover:text-[#c2185b]">
-              Book a Session
+          {session && !isAdmin && (
+            <Link href="/my-trips" className="text-sm font-medium text-[#222222] hover:text-[#c2185b]">
+              การจองของฉัน 📋
             </Link>
           )}
           {isAdmin && (
             <Link href="/admin" className="text-sm font-medium text-[#6a6a6a] hover:text-[#c2185b]">
               Admin ⚙
+            </Link>
+          )}
+          {isAdmin && (
+            <Link href="/admin/trips" className="text-sm font-medium text-[#222222] hover:text-[#c2185b]">
+              จัดการ Trips
             </Link>
           )}
           {isSuperAdmin && (

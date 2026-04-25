@@ -1,0 +1,27 @@
+# SIT — photo-trip-booking-sit (auto-deploy from develop branch)
+app            = "photo-trip-booking-sit"
+primary_region = "sin"
+
+[build]
+
+[env]
+  APP_ENV = "production"
+  DB_PATH = "/data/girltrip.db"
+  PORT    = "8080"
+
+[http_service]
+  internal_port        = 8080
+  force_https          = true
+  auto_stop_machines   = "stop"   # spins down when idle to save free quota
+  auto_start_machines  = true
+  min_machines_running = 0
+
+[[vm]]
+  memory   = "256mb"
+  cpu_kind = "shared"
+  cpus     = 1
+
+[[mounts]]
+  source       = "girltrip_data"
+  destination  = "/data"
+  initial_size = "1gb"

@@ -41,6 +41,72 @@ type updateRoleRequest struct {
 	Role Role `json:"role"`
 }
 
+type adminCreateUserRequest struct {
+	Email    string `json:"email"`
+	Password string `json:"password"`
+	Role     Role   `json:"role"`
+}
+
+// ── Photo Sessions ────────────────────────────────────────────────────────────
+
+type Trip struct {
+	ID                   string    `json:"id"`
+	Title                string    `json:"title"`
+	Description          string    `json:"description"`
+	BannerImage          string    `json:"bannerImage"`
+	StartDate            string    `json:"startDate"`
+	EndDate              string    `json:"endDate"`
+	Location             string    `json:"location"`
+	PricePerPhotographer float64   `json:"pricePerPhotographer"`
+	MaxPhotographers     int       `json:"maxPhotographers"`
+	CurrentBookings      int       `json:"currentBookings"`
+	Status               string    `json:"status"`
+	ModelIDs             []string  `json:"modelIds"`
+	Models               []*Model  `json:"models,omitempty"`
+	CreatedBy            string    `json:"createdBy"`
+	CreatedAt            time.Time `json:"createdAt"`
+}
+
+type TripBooking struct {
+	ID               string    `json:"id"`
+	TripID        string    `json:"tripId"`
+	UserID           string    `json:"userId"`
+	ContactName      string    `json:"contactName"`
+	ContactEmail     string    `json:"contactEmail"`
+	ContactPhone     string    `json:"contactPhone"`
+	NumPhotographers int       `json:"numPhotographers"`
+	SpecialRequests  string    `json:"specialRequests"`
+	Status           string    `json:"status"`
+	PricePaid        float64   `json:"pricePaid"`
+	CreatedAt        time.Time `json:"createdAt"`
+}
+
+type priceOverrideRequest struct {
+	UserEmail    string  `json:"userEmail"`
+	SpecialPrice float64 `json:"specialPrice"`
+	Note         string  `json:"note"`
+}
+
+type createTripRequest struct {
+	Title                string   `json:"title"`
+	Description          string   `json:"description"`
+	BannerImage          string   `json:"bannerImage"`
+	StartDate            string   `json:"startDate"`
+	EndDate              string   `json:"endDate"`
+	Location             string   `json:"location"`
+	PricePerPhotographer float64  `json:"pricePerPhotographer"`
+	MaxPhotographers     int      `json:"maxPhotographers"`
+	ModelIDs             []string `json:"modelIds"`
+}
+
+type bookTripRequest struct {
+	ContactName      string `json:"contactName"`
+	ContactEmail     string `json:"contactEmail"`
+	ContactPhone     string `json:"contactPhone"`
+	NumPhotographers int    `json:"numPhotographers"`
+	SpecialRequests  string `json:"specialRequests"`
+}
+
 // Claims embedded in JWT
 type jwtClaims struct {
 	UserID string `json:"userId"`

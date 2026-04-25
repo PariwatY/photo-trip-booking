@@ -47,16 +47,23 @@ export interface Booking {
 // ── Models ────────────────────────────────────────────────────────────────────
 
 export async function getModels(): Promise<Model[]> {
-  const res = await fetch(`${API_URL}/api/models`, { cache: "no-store" });
-  if (!res.ok) throw new Error("Failed to fetch models");
-  return res.json();
+  try {
+    const res = await fetch(`${API_URL}/api/models`, { cache: "no-store" });
+    if (!res.ok) return [];
+    return res.json();
+  } catch {
+    return [];
+  }
 }
 
 export async function getModel(id: string): Promise<Model | null> {
-  const res = await fetch(`${API_URL}/api/models/${id}`, { cache: "no-store" });
-  if (res.status === 404) return null;
-  if (!res.ok) throw new Error("Failed to fetch model");
-  return res.json();
+  try {
+    const res = await fetch(`${API_URL}/api/models/${id}`, { cache: "no-store" });
+    if (!res.ok) return null;
+    return res.json();
+  } catch {
+    return null;
+  }
 }
 
 export async function createModel(data: Omit<Model, "id" | "currentBookings">): Promise<Model> {
@@ -100,22 +107,29 @@ export async function getBookings(modelId?: string, token?: string): Promise<Boo
   const url = modelId
     ? `${API_URL}/api/bookings?modelId=${modelId}`
     : `${API_URL}/api/bookings`;
-  const res = await fetch(url, {
-    cache: "no-store",
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-  });
-  if (!res.ok) throw new Error("Failed to fetch bookings");
-  return res.json();
+  try {
+    const res = await fetch(url, {
+      cache: "no-store",
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!res.ok) return [];
+    return res.json();
+  } catch {
+    return [];
+  }
 }
 
 export async function getBooking(id: string, token?: string): Promise<Booking | null> {
-  const res = await fetch(`${API_URL}/api/bookings/${id}`, {
-    cache: "no-store",
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-  });
-  if (res.status === 404) return null;
-  if (!res.ok) throw new Error("Failed to fetch booking");
-  return res.json();
+  try {
+    const res = await fetch(`${API_URL}/api/bookings/${id}`, {
+      cache: "no-store",
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!res.ok) return null;
+    return res.json();
+  } catch {
+    return null;
+  }
 }
 
 export async function createBooking(
@@ -164,4 +178,170 @@ export async function getLoyalty(token: string): Promise<LoyaltyStatus | null> {
   });
   if (!res.ok) return null;
   return res.json();
+}
+
+// ── Photo Sessions ────────────────────────────────────────────────────────────
+
+export interface Trip {
+  id: string;
+  title: string;
+  description: string;
+  bannerImage: string;
+  startDate: string;
+  endDate: string;
+  location: string;
+  pricePerPhotographer: number;
+  maxPhotographers: number;
+  currentBookings: number;
+  status: "open" | "closed" | "cancelled";
+  modelIds: string[];
+  models?: Model[];
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface TripBooking {
+  id: string;
+  tripId: string;
+  userId: string;
+  contactName: string;
+  contactEmail: string;
+  contactPhone: string;
+  numPhotographers: number;
+  specialRequests: string;
+  status: string;
+  pricePaid: number;
+  createdAt: string;
+}
+
+export interface TripPriceOverride {
+  id: string;
+  tripId: string;
+  userId: string;
+  userEmail: string;
+  specialPrice: number;
+  note: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface MyPrice {
+  regularPrice: number;
+  effectivePrice: number;
+  hasSpecialPrice: boolean;
+  note: string;
+}
+
+export async function getTrips(): Promise<Trip[]> {
+  try {
+    const res = await fetch(`${API_URL}/api/trips`, { cache: "no-store" });
+    if (!res.ok) return [];
+    return res.json();
+  } catch {
+    return [];
+  }
+}
+
+export async function getTripById(id: string): Promise<Trip | null> {
+  try {
+    const res = await fetch(`${API_URL}/api/trips/${id}`, { cache: "no-store" });
+    if (!res.ok) return null;
+    return res.json();
+  } catch {
+    return null;
+  }
+}
+
+export async function createTripAPI(
+  data: Omit<Trip, "id" | "currentBookings" | "createdBy" | "createdAt" | "models">,
+  token: string,
+): Promise<Trip> {
+  const res = await fetch(`${API_URL}/api/trips`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    body: JSON.stringify(data),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ error: "Failed" }));
+    throw new Error(err.error ?? "Failed to create session");
+  }
+  return res.json();
+}
+
+export async function updateTripAPI(
+  id: string,
+  data: Partial<Trip>,
+  token: string,
+): Promise<Trip> {
+  const res = await fetch(`${API_URL}/api/trips/${id}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    body: JSON.stringify(data),
+  });
+  if (!res.ok) throw new Error("Failed to update session");
+  return res.json();
+}
+
+export async function deleteTripAPI(id: string, token: string): Promise<void> {
+  const res = await fetch(`${API_URL}/api/trips/${id}`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) throw new Error("Failed to delete session");
+}
+
+export async function getTripBookings(tripId: string, token: string): Promise<TripBooking[]> {
+  try {
+    const res = await fetch(`${API_URL}/api/trips/${tripId}/bookings`, {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: "no-store",
+    });
+    if (!res.ok) return [];
+    return res.json();
+  } catch {
+    return [];
+  }
+}
+
+export interface MyTripBooking extends TripBooking {
+  trip?: Trip;
+}
+
+export async function getMyTripBookings(token: string): Promise<MyTripBooking[]> {
+  try {
+    const res = await fetch(`${API_URL}/api/trips/bookings/mine`, {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: "no-store",
+    });
+    if (!res.ok) return [];
+    return res.json();
+  } catch {
+    return [];
+  }
+}
+
+export async function getMyTripPrice(tripId: string, token: string): Promise<MyPrice | null> {
+  try {
+    const res = await fetch(`${API_URL}/api/trips/${tripId}/my-price`, {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: "no-store",
+    });
+    if (!res.ok) return null;
+    return res.json();
+  } catch {
+    return null;
+  }
+}
+
+export async function getPriceOverrides(tripId: string, token: string): Promise<TripPriceOverride[]> {
+  try {
+    const res = await fetch(`${API_URL}/api/trips/${tripId}/price-overrides`, {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: "no-store",
+    });
+    if (!res.ok) return [];
+    return res.json();
+  } catch {
+    return [];
+  }
 }
