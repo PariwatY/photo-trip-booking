@@ -38,6 +38,7 @@ export default async function TripPage({ params }: TripPageProps) {
             fill
             className="object-cover"
             priority
+            unoptimized
           />
           <div className="absolute inset-0 bg-gradient-to-t from-black/50 to-transparent" />
           <div className="absolute bottom-0 left-0 p-6">
@@ -116,6 +117,7 @@ export default async function TripPage({ params }: TripPageProps) {
                         width={48}
                         height={48}
                         className="rounded-full object-cover shrink-0"
+                        unoptimized
                       />
                     )}
                     <div className="min-w-0">

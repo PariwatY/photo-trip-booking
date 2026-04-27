@@ -41,6 +41,7 @@ export default function AdminForm({ models }: { models: Model[] }) {
                 width={44}
                 height={44}
                 className="rounded-full object-cover shrink-0"
+                unoptimized
               />
               <div>
                 <p className="font-semibold text-[#222222] leading-tight">{row.name}</p>

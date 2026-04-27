@@ -15,6 +15,7 @@ export default function ModelCard({ model }: { model: Model }) {
           alt={`${model.name} portfolio sample`}
           fill
           className="object-cover transition duration-300 group-hover:scale-[1.04]"
+          unoptimized
         />
         {model.topModel && !isFull && (
           <span className="absolute left-3 top-3 rounded-[14px] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#222222]">

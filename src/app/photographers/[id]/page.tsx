@@ -53,7 +53,7 @@ export default async function ModelPage({ params }: ModelPageProps) {
 
         <aside className="h-fit rounded-[20px] border border-[#ffe4f0] bg-white p-6 shadow-card">
           <div className="mb-4 flex items-center gap-3">
-            <Image src={model.avatar} alt={model.name} width={56} height={56} className="rounded-full object-cover" />
+            <Image src={model.avatar} alt={model.name} width={56} height={56} className="rounded-full object-cover" unoptimized />
             <div>
               <p className="font-semibold text-[#222222]">{model.name}</p>
               <p className="text-sm text-[#6a6a6a]">{model.languages.join(" • ")}</p>
@@ -104,7 +104,7 @@ export default async function ModelPage({ params }: ModelPageProps) {
           {model.portfolio.map((item) => (
             <figure key={item.id} className="overflow-hidden rounded-[20px] bg-white shadow-card">
               <div className="relative aspect-[4/3]">
-                <Image src={item.url} alt={item.caption} fill className="object-cover" />
+                <Image src={item.url} alt={item.caption} fill className="object-cover" unoptimized />
               </div>
               <figcaption className="space-y-1 p-4">
                 <p className="text-sm font-semibold text-[#222222]">{item.caption}</p>
