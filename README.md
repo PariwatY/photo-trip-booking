@@ -18,24 +18,24 @@
 
 ### Prerequisites
 - Node.js 18.17+ 
-- npm หรือ yarn
+- yarn
 
 ### Install dependencies
 ```bash
 cd photo-trip-booking
-npm install
+yarn install
 ```
 
 ### Development server
 ```bash
-npm run dev
+yarn dev
 ```
 เปิด http://localhost:3000 ในเบราวเซอร์
 
 ### Production build & start
 ```bash
-npm run build
-npm run start
+yarn build
+yarn start
 ```
 
 ## Project Structure
@@ -114,7 +114,7 @@ src/
 - **Styling**: Tailwind CSS v4
 - **Images**: Next.js Image with Unsplash
 - **Typography**: Geist font via next/font/google
-- **Package Manager**: npm
+- **Package Manager**: yarn
 
 ## Data Structure
 
